@@ -1,0 +1,43 @@
+schema: spec-driven
+
+context: |
+  Neuroprod Observer: a native macOS menu bar app written in Swift (no Dock icon).
+  Targets macOS only; no cross-platform abstractions.
+  Uses screenpipe's capture engine as a reference design only: no code, runtime, or data
+  dependency on screenpipe, and screenpipe's tools never need to read our database.
+  Where we store the same thing screenpipe does, reuse its table, column, and event names
+  so upstream improvements are easy to compare and port; omit anything we don't use.
+  All data stays local; nothing leaves the machine.
+  Privacy is a hard requirement: never record password fields, secure input, or denylisted apps,
+  and pausing must produce no UI events and no frames.
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing
