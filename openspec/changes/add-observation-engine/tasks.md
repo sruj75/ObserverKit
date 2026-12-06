@@ -2,8 +2,8 @@
 
 ## 1. Package scaffolding
 
-- [ ] 1.1 Create `Package.swift` (swift-tools 6.0, macOS 14, Swift 6 mode) with targets `ObserverCore`, `ObserverMac`, executable `NeuroprodObserver`, test target `ObserverCoreTests`, and the GRDB.swift 7.x dependency on `ObserverCore`; verify `swift build` succeeds and `swift test` runs an empty placeholder test
-- [ ] 1.2 Add `.gitignore` entries for `.build/` and `build/`; verify `git status` shows no build artifacts after a build
+- [x] 1.1 Create `Package.swift` (swift-tools 6.0, macOS 14, Swift 6 mode) with targets `ObserverCore`, `ObserverMac`, executable `NeuroprodObserver`, test target `ObserverCoreTests`, and the GRDB.swift 7.x dependency on `ObserverCore`; verify `swift build` succeeds and `swift test` runs an empty placeholder test
+- [x] 1.2 Add `.gitignore` entries for `.build/` and `build/`; verify `git status` shows no build artifacts after a build
 
 ## 2. Core model and aggregation (ObserverCore)
 
