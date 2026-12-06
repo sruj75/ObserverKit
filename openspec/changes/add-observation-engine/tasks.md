@@ -7,10 +7,10 @@
 
 ## 2. Core model and aggregation (ObserverCore)
 
-- [ ] 2.1 Add `UIEvent` (event types `click`, `text`, `scroll`, `app_switch`, `window_focus`; token, session id, relative ms, app/window/url, element context), `ElementContext` with `bounds` JSON encoding, and `Modifiers` bitmask (1 shift, 2 ctrl, 4 opt, 8 cmd, 16 caps, 32 fn); verify unit tests cover the modifier mapping and bounds JSON `{"x","y","width","height"}`
-- [ ] 2.2 Implement `TextBuffer` (backspace pops, burst split on app/window change keeping start attribution, 300 ms idle flush via injected clock, `discard()`); verify tests for "helo⌫lo" → "hello", window-change split, and idle flush
-- [ ] 2.3 Implement `ScrollBuffer` (400 ms gap, 1 s max burst, split on pid/app/window change, summed deltas, start position, `discard()`); verify tests for single flick → one event, 2.5 s scroll → three events, target change split
-- [ ] 2.4 Implement text-character filtering (Return → `\n`, Tab → `\t`, drop control chars, U+F700–U+F8FF, Cmd/Ctrl chords); verify unit tests for each case including Cmd+S
+- [x] 2.1 Add `UIEvent` (event types `click`, `text`, `scroll`, `app_switch`, `window_focus`; token, session id, relative ms, app/window/url, element context), `ElementContext` with `bounds` JSON encoding, and `Modifiers` bitmask (1 shift, 2 ctrl, 4 opt, 8 cmd, 16 caps, 32 fn); verify unit tests cover the modifier mapping and bounds JSON `{"x","y","width","height"}`
+- [x] 2.2 Implement `TextBuffer` (backspace pops, burst split on app/window change keeping start attribution, 300 ms idle flush via injected clock, `discard()`); verify tests for "helo⌫lo" → "hello", window-change split, and idle flush
+- [x] 2.3 Implement `ScrollBuffer` (400 ms gap, 1 s max burst, split on pid/app/window change, summed deltas, start position, `discard()`); verify tests for single flick → one event, 2.5 s scroll → three events, target change split
+- [x] 2.4 Implement text-character filtering (Return → `\n`, Tab → `\t`, drop control chars, U+F700–U+F8FF, Cmd/Ctrl chords); verify unit tests for each case including Cmd+S
 
 ## 3. Privacy policy (ObserverCore)
 
