@@ -7,19 +7,19 @@ We want a local record of what the user actually does on their Mac — which app
 ## What Changes
 
 - New native macOS menu bar app (no Dock icon), "Neuroprod Observer", built as a Swift package and wrapped into a signed `.app` by a script.
-- Input observation: a listen-only `CGEventTap` plus Accessibility (`AXUIElement`, `AXObserver`) and `NSWorkspace` notifications turn raw input into semantic UI events: `click` (attributed to the AX element under the pointer), `text` (typing bursts), `scroll` (one row per gesture), `app_switch`, `window_focus`.
-- Event-driven screen capture: those events trigger frame captures (`app_switch`, `window_focus`, `click`, `typing_pause`, `scroll_stop`, `idle`, `manual`) with screenpipe's debounce, floor, and dedup rules. Each frame stores the focused window's Accessibility text and a JPEG screenshot from ScreenCaptureKit of the display hosting the focused window. When Accessibility text is thin, Apple Vision OCR fills in.
+- Input observation: a listen-only `CGEventTap` plus Accessibility (`AXUIElement`, `AXObserver`), `NSWorkspace` notifications and the pasteboard turn raw input into semantic UI events, with screenpipe's event types and row semantics: `click` (attributed to the AX element under the pointer, with its ancestor chain), `text` (typing bursts), `scroll` (one row per gesture), `app_switch`, `window_focus`, `clipboard` (copy/cut/paste and pasteboard changes), plus opt-in `key` (shortcut keystrokes) and `move` (mouse movement), both off by default as in screenpipe.
+- Event-driven screen capture: those events trigger frame captures (`app_switch`, `window_focus`, `click`, `typing_pause`, `scroll_stop`, `key_press`, `clipboard`, `idle`, `manual`) with screenpipe's debounce, floor, and dedup rules. Each frame stores the focused window's Accessibility text and a JPEG screenshot from ScreenCaptureKit of the display hosting the focused window. When Accessibility text is thin, Apple Vision OCR fills in.
 - Local SQLite storage (GRDB) using screenpipe's names: `frames`, `frames_fts`, `ui_events`. Screenshots are JPEG files on disk referenced by `frames.snapshot_path`.
-- Privacy guarantees enforced in the capture path: excluded apps, private/incognito windows, password fields, and macOS Secure Event Input never produce text, frames, or element values; pause and screen lock stop all recording; typed-text recording is on by default with a menu toggle.
+- Privacy guarantees enforced in the capture path: excluded apps, private/incognito windows, password fields, and macOS Secure Event Input never produce text, frames, or element values; screenpipe's PII redaction (emails, card numbers, API keys, …) is applied to typed text, clipboard content, element values and ancestor labels before storage; pause and screen lock stop all recording; typed-text recording is on by default with a menu toggle.
 - Menu bar UI: recording status, pause/resume, typed-text toggle, permission status with shortcuts to System Settings, open data folder, quit.
 
-Out of scope for v1: audio, meetings, video encoding, cloud sync, search UI/API, `activity_ledger`, `elements` table, retention/cleanup, multi-monitor simultaneous capture, clipboard events, raw `key`/`move` events.
+Out of scope for v1: audio, meetings, video encoding, cloud sync, search UI/API, `activity_ledger`, `elements` table, retention/cleanup, multi-monitor simultaneous capture, Windows/Linux support.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `ui-event-capture`: turning raw input and focus changes into semantic `ui_events` rows (event types, attribution, aggregation rules).
+- `ui-event-capture`: turning raw input, focus and clipboard changes into semantic `ui_events` rows (event types, attribution, aggregation rules), matching screenpipe's row semantics.
 - `frame-capture`: event-driven capture of the focused display — triggers, debounce/dedup, Accessibility text extraction, OCR fallback, screenshot output.
 - `capture-privacy`: what must never be recorded and how pausing, locking, and exclusions suppress capture across both event and frame paths.
 - `activity-storage`: the on-disk data model — SQLite schema (`frames`, `frames_fts`, `ui_events`), snapshot file layout, write batching and durability.

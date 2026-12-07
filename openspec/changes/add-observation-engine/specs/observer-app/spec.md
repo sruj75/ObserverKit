@@ -28,7 +28,7 @@ The menu SHALL show the status of Accessibility, Input Monitoring, and Screen Re
 - **THEN** within a few seconds the menu shows it as granted and click attribution and frame text start working
 
 ### Requirement: Partial-permission operation
-The app SHALL record whatever its granted permissions allow: without Accessibility it records only `app_switch` events; without Input Monitoring it records no click, text, or scroll events; without Screen Recording it stores frames without screenshots or OCR.
+The app SHALL record whatever its granted permissions allow: without Accessibility it records only `app_switch` events; without Input Monitoring it records no click, text, key, move, or scroll events, and records clipboard events from pasteboard polling only; without Screen Recording it stores frames without screenshots or OCR.
 
 #### Scenario: Only Accessibility granted
 - **WHEN** Accessibility is granted but Input Monitoring and Screen Recording are not
@@ -40,6 +40,13 @@ The menu SHALL provide: Pause/Resume recording, a "Record typed text" toggle, "O
 #### Scenario: Pause from the menu
 - **WHEN** the user chooses Pause
 - **THEN** the icon shows the paused state and recording stops immediately
+
+### Requirement: Capture settings
+The app SHALL persist these settings in `UserDefaults` with screenpipe's defaults: `recordTypedText` on, `captureKeystrokes` off, `captureMouseMove` off, `captureClipboard` on, `captureClipboardContent` on. Settings other than "Record typed text" SHALL be changeable with `defaults write` and take effect without reinstalling.
+
+#### Scenario: Enabling key recording
+- **WHEN** the user runs `defaults write com.neuroprod.observer captureKeystrokes -bool true` and relaunches
+- **THEN** shortcut keystrokes are recorded as `key` rows
 
 ### Requirement: Recording summary
 The menu SHALL show today's count of stored frames and UI events, refreshed while the menu is open.
