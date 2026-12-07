@@ -46,8 +46,8 @@ extension UIEvent {
             elementName: element?.name,
             elementValue: element?.value,
             elementDescription: element?.description,
-            elementBounds: element?.bounds?.jsonString,
-            elementAncestors: element.flatMap { ElementContext.ancestorsJSON(leafFirst: $0.ancestors) }
+            elementBounds: element?.bounds.flatMap { Self.json($0) },
+            elementAncestors: element.flatMap { $0.ancestors.isEmpty ? nil : Self.json($0.ancestors) }
         )
         switch kind {
         case let .click(x, y, button, clickCount, modifiers):
@@ -73,5 +73,14 @@ extension UIEvent {
         }
         row.textLength = row.textContent?.utf8.count
         return row
+    }
+
+    /// JSON for `element_bounds` and `element_ancestors`. Equal to screenpipe's as JSON values, not
+    /// byte for byte: keys are sorted and whole numbers are written without `.0`. Bounds with a
+    /// non-finite number cannot be encoded and are not stored.
+    private static func json(_ value: some Encodable) -> String? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) }
     }
 }

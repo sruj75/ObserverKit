@@ -99,7 +99,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - Truncation always runs before PII redaction (clipboard text, element values); typed text is redacted when a burst is flushed. Element names and descriptions are not redacted; ancestor names are.
   - Truncation is by UTF-8 bytes: text longer than N bytes is cut at a character boundary at or below N−3 bytes and gets `...` appended. Limits: element name and description 200, click value 500, focused-element value 1000, window titles 200, clipboard 1000.
   - `text_length` is the UTF-8 byte length of `text_content` for every row that has one.
-  - `element_bounds` is `{"x":…,"y":…,"width":…,"height":…}` with JSON floats (`10.0`).
+  - `element_bounds` (`{"x","y","width","height"}`) and `element_ancestors` are written with Foundation's `JSONEncoder` (sorted keys). They equal screenpipe's JSON as values, not byte for byte: keys are alphabetical and whole numbers are written as `10`, not `10.0`. Every JSON reader treats them the same, so we do not hand-write serde's format. **Deliberate difference:** bounds with a non-finite number are not stored; screenpipe writes `{"x":null,…}`, which its own reader cannot parse back.
   - `UIEvent.columns` in ObserverCore is the single place that maps an event to these columns.
 - **Secure Input:** `IsSecureEventInputEnabled()` is checked on every key-down. While it is on, the key is dropped and the buffer is discarded.
 - **Scroll:** `ScrollBuffer` is a port of screenpipe's `scroll.rs` (400 ms gap, 1 s maximum burst, split on target pid, app name, or window title). Ticks without movement are ignored. A tick whose target pid is not the focused app's is unattributed (no app name or window title), so a background-window scroll is never mislabeled. Sums are clamped to the 16-bit range at flush, as screenpipe stores them. Each flush emits `scroll` and requests `scroll_stop`.
@@ -112,7 +112,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - Only left and right mouse-down are recorded, as screenpipe's tap mask does.
   - On mouse-down, `Recorder` sends (point, target pid, time) to `ClickAttributor` on the ax queue.
   - `ClickAttributor` calls `AXUIElementCopyElementAtPosition`. It drops the click if the element's pid doesn't match the target pid, if it is our own pid, or if the request is more than 2 s old.
-  - It walks `AXParent` up to the `AXWindow` to get the window title, collecting at most 12 ancestors (15 ms budget) with role and title-or-description. `ElementContext.ancestorsJSON` serializes them root-first as screenpipe's `ancestors_to_json` does.
+  - It walks `AXParent` up to the `AXWindow` to get the window title, collecting at most 12 ancestors (15 ms budget) with role and title-or-description. `ElementContext` stores them root-first, trimmed and capped, as screenpipe's `ancestors_to_json` does.
   - Naming follows the spec: title → description → value (buttons, links, menu items) → role description.
   - Attribute reads are batched with `AXUIElementCopyMultipleAttributeValues`.
   - If the hit-test element has no name, it searches up to 5 levels below for the deepest, then smallest, labeled element containing the pointer (at most 96 elements), as screenpipe's `find_labeled_descendant_at` does.

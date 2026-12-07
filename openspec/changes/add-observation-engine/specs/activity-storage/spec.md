@@ -39,7 +39,7 @@ The database SHALL have a `ui_events` table with columns `id`, `timestamp`, `ses
 
 #### Scenario: Element bounds format
 - **WHEN** a click on a 100×20 button at (10, 30) is stored
-- **THEN** `element_bounds` is `{"x":10.0,"y":30.0,"width":100.0,"height":20.0}`, the keys in that order and every number written as a JSON float, as screenpipe writes it
+- **THEN** `element_bounds` is a JSON object with `x` 10, `y` 30, `width` 100 and `height` 20, equal as a JSON value to what screenpipe writes
 
 ### Requirement: ui_events indexes
 The `ui_events` table SHALL be indexed by `timestamp`, `event_type`, `app_name`, `session_id`, and `frame_id`.

@@ -105,7 +105,7 @@ A click's `element_ancestors` SHALL be a JSON array of the element's containers 
 
 #### Scenario: Button inside a toolbar
 - **WHEN** the user clicks a button inside the toolbar of the window "Inbox"
-- **THEN** `element_ancestors` starts with `{"role":"AXWindow","name":"Inbox"}` and includes the `AXToolbar` level
+- **THEN** the first entry of `element_ancestors` has `role` "AXWindow" and `name` "Inbox", and an entry with `role` "AXToolbar" follows
 
 ### Requirement: Unattributable clicks are dropped
 A click SHALL be dropped when its element cannot be resolved within 2 seconds, when the element's process differs from the click's target process, or when it targets the observer app itself.

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Screen-space bounds of an Accessibility element, stored as JSON in `ui_events.element_bounds`.
-public struct ElementBounds: Sendable, Equatable {
+public struct ElementBounds: Sendable, Equatable, Codable {
     public var x: Double
     public var y: Double
     public var width: Double
@@ -13,18 +13,10 @@ public struct ElementBounds: Sendable, Equatable {
         self.width = width
         self.height = height
     }
-
-    /// `{"x":10.0,"y":30.0,"width":100.0,"height":20.0}`, as screenpipe's `to_db_insert` writes it:
-    /// keys in this order, every number a JSON float.
-    public var jsonString: String {
-        let fields = [("x", x), ("y", y), ("width", width), ("height", height)]
-        let body = fields.map { "\"\($0.0)\":\(ScreenpipeJSON.number($0.1))" }.joined(separator: ",")
-        return "{\(body)}"
-    }
 }
 
 /// One container in an element's ancestor chain (`AXWindow`, `AXGroup`, `AXToolbar`, ...).
-public struct AncestorHop: Sendable, Equatable {
+public struct AncestorHop: Sendable, Equatable, Codable {
     public var role: String
     /// The container's title, or its description when it has no title.
     public var name: String?
@@ -44,21 +36,26 @@ public struct ElementContext: Sendable, Equatable {
     public static let maxFocusedValueBytes = 1000
     /// Ancestor chain limits from screenpipe's `ancestors_to_json` and its click path.
     public static let maxAncestorHops = 12
-    static let maxAncestorNameLength = 80
+    public static let maxAncestorNameLength = 80
 
     public let role: String
     public let name: String?
     public let value: String?
     public let description: String?
     public let bounds: ElementBounds?
-    /// Containers as collected walking `AXParent` upward, nearest first; stored as
-    /// `ancestorsJSON(leafFirst:)` in `element_ancestors`.
+    /// The element's containers as stored in `element_ancestors`: root first, at most
+    /// `maxAncestorHops`, names redacted, trimmed and capped (see `init`).
     public let ancestors: [AncestorHop]
 
     /// Applies screenpipe's processing order: name, description and value are truncated by UTF-8
     /// bytes, then `redact` (PII removal) runs on the truncated value and on each ancestor name.
     /// Use `maxValueBytes: maxFocusedValueBytes` for the focused element of `app_switch` and
     /// `window_focus` events.
+    ///
+    /// `ancestors` is the chain as collected walking `AXParent` upward, nearest container first.
+    /// It is stored the way screenpipe's `ancestors_to_json` writes it: root first; above
+    /// `maxAncestorHops`, the middle is dropped, keeping half nearest the root and the rest nearest
+    /// the element; each name is redacted, trimmed, limited to 80 characters, and dropped when empty.
     public init(
         role: String,
         name: String? = nil,
@@ -74,31 +71,16 @@ public struct ElementContext: Sendable, Equatable {
         self.value = value.map { redact($0.truncatedUTF8(maxBytes: maxValueBytes)) }
         self.description = description?.truncatedUTF8(maxBytes: Self.maxDescriptionBytes)
         self.bounds = bounds
-        self.ancestors = ancestors.map { AncestorHop(role: $0.role, name: $0.name.map(redact)) }
-    }
-
-    /// Port of screenpipe's `ancestors_to_json`: takes the chain as collected walking `AXParent`
-    /// upward (nearest container first) and returns it root-first, e.g.
-    /// `[{"role":"AXWindow","name":"Inbox"},{"role":"AXGroup"}]`.
-    ///
-    /// Above `maxHops`, the middle of the chain is dropped: the `maxHops / 2` containers nearest the
-    /// root and the rest nearest the element are kept. Names are trimmed, limited to 80 characters,
-    /// and omitted when empty. Returns nil for an empty chain or `maxHops == 0`.
-    public static func ancestorsJSON(leafFirst: [AncestorHop], maxHops: Int = maxAncestorHops) -> String? {
-        guard !leafFirst.isEmpty, maxHops > 0 else { return nil }
-        var chain = Array(leafFirst.reversed())
-        if chain.count > maxHops {
-            let head = maxHops / 2
-            chain = Array(chain.prefix(head) + chain.suffix(maxHops - head))
+        var chain = ancestors.reversed().map { hop in
+            let name = hop.name
+                .map { redact($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .flatMap { $0.isEmpty ? nil : String($0.unicodeScalars.prefix(Self.maxAncestorNameLength)) }
+            return AncestorHop(role: hop.role, name: name)
         }
-        let objects = chain.map { hop in
-            var object = "{\"role\":\(ScreenpipeJSON.string(hop.role))"
-            if let name = hop.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-                let capped = String(String.UnicodeScalarView(name.unicodeScalars.prefix(maxAncestorNameLength)))
-                object += ",\"name\":\(ScreenpipeJSON.string(capped))"
-            }
-            return object + "}"
+        if chain.count > Self.maxAncestorHops {
+            let head = Self.maxAncestorHops / 2
+            chain = Array(chain.prefix(head) + chain.suffix(Self.maxAncestorHops - head))
         }
-        return "[\(objects.joined(separator: ","))]"
+        self.ancestors = chain
     }
 }

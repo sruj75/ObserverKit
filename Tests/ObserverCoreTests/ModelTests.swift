@@ -31,7 +31,7 @@ import Testing
     }
 }
 
-@Suite struct ScreenpipeTextTests {
+@Suite struct TruncationTests {
     /// screenpipe `test_truncate`.
     @Test func truncateMatchesScreenpipe() {
         #expect("hello".truncatedUTF8(maxBytes: 10) == "hello")
@@ -51,29 +51,27 @@ import Testing
         #expect(cut == String(repeating: "漢", count: 65) + "...")
         #expect(cut.utf8.count <= 200)
     }
-
-    @Test func jsonStringEscapesLikeSerde() {
-        #expect(ScreenpipeJSON.string(#"a"b\c"#) == #""a\"b\\c""#)
-        #expect(ScreenpipeJSON.string("\n\r\t\u{08}\u{0C}") == #""\n\r\t\b\f""#)
-        #expect(ScreenpipeJSON.string("\u{01}\u{1F}") == #""\u0001\u001f""#)
-        #expect(ScreenpipeJSON.string("a/b é 👍") == "\"a/b é 👍\"")
-    }
 }
 
 @Suite struct ElementContextTests {
-    @Test func boundsJSONMatchesScreenpipe() {
-        let bounds = ElementBounds(x: 10, y: 30, width: 100, height: 20)
-        #expect(bounds.jsonString == #"{"x":10.0,"y":30.0,"width":100.0,"height":20.0}"#)
+    private func boundsColumn(_ bounds: ElementBounds) -> String? {
+        UIEvent(stamp: stamp(0), context: context(), element: ElementContext(role: "AXButton", bounds: bounds), kind: .windowFocus)
+            .columns.elementBounds
     }
 
-    @Test func boundsJSONKeepsFractionsAndNegatives() {
+    @Test func boundsColumnIsAJSONObject() {
+        #expect(boundsColumn(ElementBounds(x: 10, y: 30, width: 100, height: 20)) == #"{"height":20,"width":100,"x":10,"y":30}"#)
+    }
+
+    @Test func boundsColumnRoundTripsFractionsAndNegatives() throws {
         let bounds = ElementBounds(x: -1440, y: 12.5, width: 0.25, height: 20)
-        #expect(bounds.jsonString == #"{"x":-1440.0,"y":12.5,"width":0.25,"height":20.0}"#)
+        let json = try #require(boundsColumn(bounds))
+        #expect(try JSONDecoder().decode(ElementBounds.self, from: Data(json.utf8)) == bounds)
     }
 
-    @Test func boundsJSONWritesNullForNonFinite() {
-        let bounds = ElementBounds(x: .nan, y: .infinity, width: 1, height: 1)
-        #expect(bounds.jsonString == #"{"x":null,"y":null,"width":1.0,"height":1.0}"#)
+    /// Deliberate difference: screenpipe writes `{"x":null,...}`; we store no bounds.
+    @Test func nonFiniteBoundsAreNotStored() {
+        #expect(boundsColumn(ElementBounds(x: .nan, y: .infinity, width: 1, height: 1)) == nil)
     }
 
     @Test func truncatesByBytesWithClickAndFocusedValueLimits() {
@@ -104,43 +102,39 @@ import Testing
 
     /// screenpipe `ancestors_to_json_is_root_first_and_skips_empty_names`.
     @Test func ancestorsAreRootFirstAndSkipEmptyNames() {
-        let chain = [
+        let element = ElementContext(role: "AXButton", ancestors: [
             AncestorHop(role: "AXGroup"),
             AncestorHop(role: "AXToolbar", name: "  "),
             AncestorHop(role: "AXWindow", name: "Inbox"),
-        ]
-        #expect(
-            ElementContext.ancestorsJSON(leafFirst: chain)
-                == #"[{"role":"AXWindow","name":"Inbox"},{"role":"AXToolbar"},{"role":"AXGroup"}]"#
-        )
+        ])
+        #expect(element.ancestors == [
+            AncestorHop(role: "AXWindow", name: "Inbox"),
+            AncestorHop(role: "AXToolbar"),
+            AncestorHop(role: "AXGroup"),
+        ])
     }
 
-    /// screenpipe `ancestors_to_json_drops_middle_on_overflow_keeping_root_and_leaf`.
-    @Test func ancestorsDropMiddleOnOverflow() throws {
-        let chain = (0..<20).map { AncestorHop(role: "AXLevel\($0)") }
-        let json = try #require(ElementContext.ancestorsJSON(leafFirst: chain, maxHops: 6))
-        #expect(json == #"[{"role":"AXLevel19"},{"role":"AXLevel18"},{"role":"AXLevel17"},{"role":"AXLevel2"},{"role":"AXLevel1"},{"role":"AXLevel0"}]"#)
-    }
-
-    @Test func ancestorsKeepSixAndSixAtDefaultLimit() throws {
-        let chain = (0..<20).map { AncestorHop(role: "L\($0)") }
-        let json = try #require(ElementContext.ancestorsJSON(leafFirst: chain))
-        let roles = try JSONDecoder().decode([[String: String]].self, from: Data(json.utf8)).map { $0["role"]! }
-        #expect(roles == ["L19", "L18", "L17", "L16", "L15", "L14", "L5", "L4", "L3", "L2", "L1", "L0"])
+    /// screenpipe `ancestors_to_json_drops_middle_on_overflow_keeping_root_and_leaf`, at the click
+    /// path's 12-hop limit.
+    @Test func ancestorsKeepSixAndSixOnOverflow() {
+        let element = ElementContext(role: "AXButton", ancestors: (0..<20).map { AncestorHop(role: "L\($0)") })
+        #expect(element.ancestors.map(\.role) == ["L19", "L18", "L17", "L16", "L15", "L14", "L5", "L4", "L3", "L2", "L1", "L0"])
     }
 
     /// screenpipe `ancestors_to_json_caps_names_and_handles_empty_chain`.
-    @Test func ancestorsCapNamesAndHandleEmptyChain() throws {
-        #expect(ElementContext.ancestorsJSON(leafFirst: []) == nil)
-        #expect(ElementContext.ancestorsJSON(leafFirst: [AncestorHop(role: "AXWindow")], maxHops: 0) == nil)
-        let long = String(repeating: "x", count: 300)
-        let json = try #require(ElementContext.ancestorsJSON(leafFirst: [AncestorHop(role: "AXWindow", name: long)]))
-        #expect(json == #"[{"role":"AXWindow","name":""# + String(repeating: "x", count: 80) + #""}]"#)
+    @Test func ancestorsCapNamesAndHandleEmptyChain() {
+        #expect(ElementContext(role: "AXButton").ancestors.isEmpty)
+        let element = ElementContext(role: "AXButton", ancestors: [AncestorHop(role: "AXWindow", name: String(repeating: "x", count: 300))])
+        #expect(element.ancestors.first?.name == String(repeating: "x", count: 80))
     }
 
-    @Test func ancestorNamesAreTrimmedAndEscaped() {
-        let json = ElementContext.ancestorsJSON(leafFirst: [AncestorHop(role: "AXWindow", name: "  Say \"hi\"\n ")])
-        #expect(json == #"[{"role":"AXWindow","name":"Say \"hi\""}]"#)
+    @Test func ancestorNamesAreTrimmedAfterRedaction() {
+        let element = ElementContext(
+            role: "AXButton",
+            ancestors: [AncestorHop(role: "AXWindow", name: "secret"), AncestorHop(role: "AXGroup", name: "  Say \"hi\"\n ")],
+            redact: { $0 == "secret" ? "  " : $0 }
+        )
+        #expect(element.ancestors == [AncestorHop(role: "AXGroup", name: "Say \"hi\""), AncestorHop(role: "AXWindow")])
     }
 }
 
@@ -150,11 +144,11 @@ import Testing
             == ["click", "move", "scroll", "key", "text", "app_switch", "window_focus", "clipboard"])
     }
 
-    @Test func clickColumns() {
+    @Test func clickColumns() throws {
         let element = ElementContext(
             role: "AXButton", name: "Send",
             bounds: ElementBounds(x: 10, y: 30, width: 100, height: 20),
-            ancestors: [AncestorHop(role: "AXToolbar"), AncestorHop(role: "AXWindow", name: "Inbox")]
+            ancestors: [AncestorHop(role: "AXToolbar"), AncestorHop(role: "AXWindow", name: "Inbox / \"Mail\"")]
         )
         let event = UIEvent.click(
             x: 500, y: 300, button: 0, clickCount: 2, modifiers: [.command, .shift],
@@ -166,8 +160,10 @@ import Testing
         #expect(row.textContent == nil && row.textLength == nil && row.appPID == nil)
         #expect(row.appName == "Mail" && row.windowTitle == "Inbox")
         #expect(row.elementRole == "AXButton" && row.elementName == "Send")
-        #expect(row.elementBounds == #"{"x":10.0,"y":30.0,"width":100.0,"height":20.0}"#)
-        #expect(row.elementAncestors == #"[{"role":"AXWindow","name":"Inbox"},{"role":"AXToolbar"}]"#)
+        #expect(row.elementBounds == #"{"height":20,"width":100,"x":10,"y":30}"#)
+        let ancestors = try #require(row.elementAncestors)
+        let decoded = try JSONDecoder().decode([[String: String]].self, from: Data(ancestors.utf8))
+        #expect(decoded == [["role": "AXWindow", "name": "Inbox / \"Mail\""], ["role": "AXToolbar"]])
         #expect(row.relativeMs == 7 && row.sessionID == testSession)
     }
 
