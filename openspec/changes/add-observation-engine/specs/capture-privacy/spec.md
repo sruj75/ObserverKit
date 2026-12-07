@@ -42,12 +42,27 @@ Windows whose title indicates private browsing (for example containing "Incognit
 - **WHEN** the user types in a Chrome window titled "New Tab - Google Chrome (Incognito)"
 - **THEN** no `text` event and no frame is recorded
 
+### Requirement: Password field detection
+An element SHALL be treated as a password field when its role is `AXSecureTextField` or `PasswordBox` or contains "Password", or when its name, case-insensitively, contains any of: password, passwd, passwort, contraseña, mot de passe, pin, secret, credential, passphrase, master key, api key, access token (screenpipe's list).
+
+#### Scenario: Secure text field by role
+- **WHEN** the clicked element's role is `AXSecureTextField`
+- **THEN** it is treated as a password field
+
+#### Scenario: Field named for an API key
+- **WHEN** the clicked element is a text field named "API Key"
+- **THEN** it is treated as a password field
+
 ### Requirement: Password fields
-Clicks on password fields (secure text fields, or elements whose role or name indicates password, passcode, PIN, secret, or API key) SHALL be recorded with `element_name` "[password field]" and no value or description. Password field contents SHALL never appear in frame text.
+A clicked or focused password field SHALL be recorded with its role and bounds, `element_name` "[password field]", and no value, description, or ancestors. Password field contents SHALL never appear in frame text.
 
 #### Scenario: Clicking a login password box
 - **WHEN** the user clicks a password input on a login page
 - **THEN** the `click` row has `element_name` "[password field]" and null `element_value`
+
+#### Scenario: Focusing a password field
+- **WHEN** the user switches to a window whose focused element is a password field
+- **THEN** the `window_focus` row has `element_name` "[password field]" and null `element_value`, `element_description` and `element_ancestors`
 
 #### Scenario: Frame of a login form
 - **WHEN** a frame is captured of a form with a filled password field

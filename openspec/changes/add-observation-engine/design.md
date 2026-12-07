@@ -2,7 +2,7 @@
 
 ## Context
 
-The repository is empty apart from OpenSpec scaffolding, so this change sets the project's structure. See proposal.md for motivation and the specs for required behavior.
+This sets the project's structure. See proposal.md for motivation and the specs for required behavior.
 
 The reference design is screenpipe's macOS capture engine: `crates/screenpipe-a11y` (input and Accessibility), `crates/screenpipe-engine/src/event_driven_capture.rs` (trigger loop), `crates/screenpipe-capture/src/paired_capture.rs` (screenshot + text pairing), and `crates/screenpipe-db` (schema). Research notes with file references are in `.context/screenpipe-research.md` (workspace-local, not committed). We copy its behavior and names, not its code.
 
@@ -71,7 +71,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 ```
 
 - **Tap callback:** it only copies fields out of the `CGEvent` (type, location, button, click count, flags, target pid, unicode string, keycode, scroll deltas) into a `RawInput` value and hands it to `Recorder`. It never makes AX calls, which matches screenpipe. On `tapDisabledByTimeout` or `tapDisabledByUserInput` it re-enables the tap.
-- **Back-pressure:** the hand-off is a non-blocking `yield` into a bounded `AsyncStream` with `.bufferingOldest`, so the callback never waits and, when the Recorder falls behind, new input is dropped while input already accepted is kept. Screenpipe gets the same guarantees with `try_lock` in the callback plus a bounded pending queue and retry slot inside its text buffer, because there the buffer is shared between the tap thread and the drain loop. Here the buffers belong to the Recorder actor, a burst split is returned synchronously, and write retries live in `EventWriter` (1000-event cap), so the buffers need neither.
+- **Back-pressure:** the hand-off is a non-blocking `yield` into a bounded `AsyncStream` with `.bufferingOldest`, so the callback never waits and, when the Recorder falls behind, new input is dropped while input already accepted is kept. Screenpipe gets the same guarantees with `try_lock` in the callback plus a bounded pending queue and retry slot inside its text buffer, because there the buffer is shared between the tap thread and the drain loop. Here the buffers belong to the Recorder actor, a burst split is returned synchronously, and write retries live in `EventWriter` (1000-event cap), so the buffers need neither. The same structure gives screenpipe's "PII runs once" guarantee (its retry slot carries a `prepared` flag so a retried event isn't redacted twice): redaction happens once when an event is built or a burst is flushed, and `EventWriter` only ever retries finished rows.
 - **One serial "ax" queue:** all AX hit-tests and tree walks run there. This is the equivalent of screenpipe's global `AX_QUERY_LOCK`, which exists because concurrent AX queries can crash. Every element gets a 0.1 s messaging timeout via `AXUIElementSetMessagingTimeout`, and the system-wide element gets 1 s.
 - **`Recorder` actor:** it owns session state, the aggregation buffers, and the recording gate. Timers are `Task.sleep`-based tasks that are cancelled and re-armed. Buffers take `now` and the event stamp from the caller and expose a `deadline`, so tests control time. Screenpipe polls its buffers every 10 ms on the tap thread, so a pause is never noticed late; our actor timer can fire late, so `push` also ends a burst whose idle deadline has already passed. The resulting rows are the same.
 - **Concurrency mode:** Swift 6 language mode. C callbacks such as the tap and `AXObserver` use a small `@unchecked Sendable` box that holds a weak reference to the owner. If strict checking blocks progress in `ObserverMac`, that target alone may drop to the Swift 5 mode.
@@ -115,6 +115,8 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - It walks `AXParent` up to the `AXWindow` to get the window title, collecting at most 12 ancestors (15 ms budget) with role and title-or-description. `ElementContext.ancestorsJSON` serializes them root-first as screenpipe's `ancestors_to_json` does.
   - Naming follows the spec: title → description → value (buttons, links, menu items) → role description.
   - Attribute reads are batched with `AXUIElementCopyMultipleAttributeValues`.
+  - If the hit-test element has no name, it searches up to 5 levels below for the deepest, then smallest, labeled element containing the pointer (at most 96 elements), as screenpipe's `find_labeled_descendant_at` does.
+  - A password field (screenpipe's `is_password_field` roles and name list) gets name "[password field]" and keeps only role and bounds: no value, description, or ancestors, because surrounding container names often reveal the site or account. The same applies to the focused element on `app_switch` / `window_focus`.
   - Privacy checks run on the clicked app and window, not the focused one.
 - **Browser URL:** the reader finds the first `AXWebArea` within depth 12 of the window and reads `AXURL`. This works for Safari and for Chromium once its accessibility tree is active. For Electron and Chromium apps, `AXManualAccessibility = true` is set once per pid to turn the tree on. `AXEnhancedUserInterface` is never set, because screenpipe documents that it breaks window animations.
 - **Event → frame link:**

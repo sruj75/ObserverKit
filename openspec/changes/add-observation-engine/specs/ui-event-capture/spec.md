@@ -47,7 +47,7 @@ Wherever this spec truncates text to N bytes, the system SHALL keep the text unc
 - **THEN** its `text_length` is 4
 
 ### Requirement: App switch events
-The system SHALL emit one `app_switch` event each time the frontmost application changes, storing the new app's name in `app_name` and `text_content`, its pid in `app_pid`, no window title, and the focused element's context when it can be read, with its value truncated to 1000 bytes.
+The system SHALL emit one `app_switch` event each time the frontmost application changes, storing the new app's name in `app_name` and `text_content`, its pid in `app_pid`, and no window title.
 
 #### Scenario: Switching apps
 - **WHEN** the user activates Mail while Safari was frontmost
@@ -58,7 +58,7 @@ The system SHALL emit one `app_switch` event each time the frontmost application
 - **THEN** no `app_switch` row is written
 
 ### Requirement: Window focus events
-The system SHALL emit a `window_focus` event when the frontmost app changes or the focused window's title changes, storing the app name in `app_name`, the title truncated to 200 bytes in `window_title`, and the title (or the app name when there is no title) in `text_content`. The event SHALL carry the focused element's context when it can be read, with its value truncated to 1000 bytes.
+The system SHALL emit a `window_focus` event when the frontmost app changes or the focused window's title changes, storing the app name in `app_name`, the title truncated to 200 bytes in `window_title`, and the title (or the app name when there is no title) in `text_content`.
 
 #### Scenario: Switching tabs changes the title
 - **WHEN** the user switches browser tabs and the window title changes
@@ -67,6 +67,13 @@ The system SHALL emit a `window_focus` event when the frontmost app changes or t
 #### Scenario: Window without a title
 - **WHEN** the user switches to an app whose focused window has no title
 - **THEN** the `window_focus` row has `text_content` equal to the app name
+
+### Requirement: Focused element context
+`app_switch` and `window_focus` events SHALL carry the focused element's context when it can be read: its role, name (title, description, or role description), bounds, and a value only for text fields, text areas, combo boxes, search fields and text inputs, truncated to 1000 bytes.
+
+#### Scenario: Switching to a compose window
+- **WHEN** the user switches to Mail with the To: field focused
+- **THEN** the `app_switch` row has `element_role` "AXTextField"
 
 ### Requirement: Click attribution
 The system SHALL record each left or right mouse-down as a `click` event with screen coordinates, button (0 left, 1 right), click count, and modifier bits, attributed to the app and window owning the Accessibility element under the pointer, with the window title truncated to 200 bytes, and the element's role, name, value (text fields, text areas and combo boxes only), description, bounds, and ancestors.
@@ -78,6 +85,13 @@ The system SHALL record each left or right mouse-down as a `click` event with sc
 #### Scenario: Click on a different app than the focused one
 - **WHEN** the user clicks into a background window of another app
 - **THEN** the click is attributed to the app owning the clicked element, not the previously focused app
+
+### Requirement: Unlabeled click targets
+When the element under the pointer has no name, the system SHALL search up to 5 levels of its descendants (at most 96 elements, entering only those whose bounds contain the pointer) for a labeled element, preferring the deepest match and then the smallest, and SHALL attribute the click to that element's role, name and bounds.
+
+#### Scenario: Click on a web button inside a group
+- **WHEN** the hit-test returns an unnamed `AXGroup` that contains an `AXButton` named "Continue" under the pointer
+- **THEN** the `click` row has `element_role` "AXButton" and `element_name` "Continue"
 
 ### Requirement: Click element naming
 The element name SHALL be the first non-empty value of the element's title, description, value (buttons, links, menu items only), or role description. Name and description SHALL be truncated to 200 bytes and value to 500 bytes.
