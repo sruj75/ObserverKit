@@ -35,11 +35,18 @@ The database SHALL have an FTS5 index `frames_fts` over `full_text`, `app_name`,
 - **THEN** a full-text query no longer returns it
 
 ### Requirement: ui_events table
-The database SHALL have a `ui_events` table with columns `id`, `timestamp`, `session_id`, `relative_ms`, `event_type`, `x`, `y`, `delta_x`, `delta_y`, `button`, `click_count`, `key_code`, `modifiers`, `text_content`, `text_length`, `app_name`, `app_pid`, `window_title`, `browser_url`, `element_role`, `element_name`, `element_value`, `element_description`, `element_bounds` (JSON `{"x","y","width","height"}`), `frame_id`, indexed by `timestamp`, `event_type`, `app_name`, `session_id`, `frame_id`.
+The database SHALL have a `ui_events` table with columns `id`, `timestamp`, `session_id`, `relative_ms`, `event_type`, `x`, `y`, `delta_x`, `delta_y`, `button`, `click_count`, `key_code`, `modifiers`, `text_content`, `text_length`, `app_name`, `app_pid`, `window_title`, `browser_url`, `element_role`, `element_name`, `element_value`, `element_description`, `element_bounds` (JSON `{"x","y","width","height"}`), `element_ancestors` (JSON array), `frame_id`.
 
 #### Scenario: Element bounds format
 - **WHEN** a click on a 100×20 button at (10, 30) is stored
-- **THEN** `element_bounds` is `{"x":10,"y":30,"width":100,"height":20}`
+- **THEN** `element_bounds` is `{"x":10.0,"y":30.0,"width":100.0,"height":20.0}`, the keys in that order and every number written as a JSON float, as screenpipe writes it
+
+### Requirement: ui_events indexes
+The `ui_events` table SHALL be indexed by `timestamp`, `event_type`, `app_name`, `session_id`, and `frame_id`.
+
+#### Scenario: Querying events of one type
+- **WHEN** `EXPLAIN QUERY PLAN SELECT * FROM ui_events WHERE event_type = 'click'` is run
+- **THEN** the plan uses an index on `event_type`
 
 ### Requirement: Versioned migrations
 Schema changes SHALL be applied by ordered, named migrations recorded in the database, so an existing database upgrades in place on launch without data loss.

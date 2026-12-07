@@ -12,10 +12,10 @@ public struct ScrollTick: Sendable, Equatable {
 
     /// Attributes the tick the way screenpipe does: to the focused app when it is the scroll target
     /// (or the target is unknown), otherwise to no app or window, so a background-window scroll is
-    /// unattributed rather than mislabeled. The target pid is kept either way.
+    /// stored unattributed rather than mislabeled.
     public init(
         targetPID: Int32, x: Int, y: Int, deltaX: Int, deltaY: Int,
-        focused: EventContext, stamp: EventStamp
+        focusedPID: Int32?, focused: EventContext, stamp: EventStamp
     ) {
         self.targetPID = targetPID
         self.x = x
@@ -23,19 +23,16 @@ public struct ScrollTick: Sendable, Equatable {
         self.deltaX = deltaX
         self.deltaY = deltaY
         self.stamp = stamp
-        if targetPID <= 0 || targetPID == focused.appPID {
-            self.context = focused
-        } else {
-            self.context = EventContext(appPID: targetPID)
-        }
+        self.context = targetPID <= 0 || targetPID == focusedPID ? focused : EventContext()
     }
 }
 
 /// Aggregates scroll ticks into gestures: a port of screenpipe's `scroll.rs`.
 ///
 /// A gesture ends after `gap` without a tick, after `maxBurst` of continuous scrolling, or when
-/// the target pid, app, or window changes. The event carries the start position, context and
-/// stamp, and the summed deltas, so a gesture that scrolls down and back up is kept with 0/0.
+/// the target pid, app name, or window title changes. The event carries the start position,
+/// context and stamp, and the summed deltas clamped to the 16-bit range screenpipe stores; a
+/// gesture that scrolls down and back up is kept with 0/0.
 ///
 /// The caller arms a timer for `deadline` and calls `flushIfDue(now:)`.
 public struct ScrollBuffer: Sendable {
@@ -72,7 +69,7 @@ public struct ScrollBuffer: Sendable {
         if let burst = current, let deadline,
            now >= deadline
             || burst.first.targetPID != tick.targetPID
-            || !burst.first.context.isSameTarget(as: tick.context) {
+            || burst.first.context != tick.context {
             finished = flush()
         }
 
@@ -98,7 +95,7 @@ public struct ScrollBuffer: Sendable {
         return UIEvent(
             stamp: first.stamp,
             context: first.context,
-            kind: .scroll(x: first.x, y: first.y, deltaX: burst.deltaX, deltaY: burst.deltaY)
+            kind: .scroll(x: first.x, y: first.y, deltaX: Int16(clamping: burst.deltaX), deltaY: Int16(clamping: burst.deltaY))
         )
     }
 

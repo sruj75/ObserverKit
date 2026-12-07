@@ -1,13 +1,13 @@
 /// Aggregates keystrokes into typing bursts: a port of screenpipe's `text_buffer.rs`.
 ///
-/// A burst ends after `idleTimeout` without a keystroke, or when the (app, window) target changes.
+/// A burst ends after `idleTimeout` without a keystroke, or when the app name or window title changes.
 /// It keeps the context and stamp from its first keystroke, so a late flush never relabels earlier text.
 ///
 /// The caller arms a timer for `deadline` and calls `flushIfDue(now:)`. Screenpipe drains its buffer
 /// every 10 ms on the tap thread; our timer runs on an actor and can fire late, so `push` also ends
 /// an idle burst itself instead of relying on timer accuracy (as screenpipe's `ScrollBuffer` does).
 ///
-/// Text is counted and erased in Unicode scalars, as screenpipe does with Rust `char`s.
+/// Backspace erases one Unicode scalar, as screenpipe pops one Rust `char`.
 ///
 /// The Recorder requests a `typing_pause` trigger for every flushed burst, and drops the
 /// event itself when typed-text recording is off.
@@ -42,7 +42,7 @@ public struct TextBuffer: Sendable {
     ) -> UIEvent? {
         var finished: UIEvent?
         if let burst = current, let deadline,
-           now >= deadline || !burst.context.isSameTarget(as: context) {
+           now >= deadline || burst.context != context {
             finished = flush()
         }
 

@@ -15,8 +15,12 @@ import Testing
 
     @Test func returnAndEnterBecomeNewline() {
         #expect(key("\r", keyCode: 36) == .text("\n"))
-        #expect(key("\u{03}", keyCode: 76) == .text("\n"))
         #expect(key("\r", keyCode: 999) == .text("\n"))
+    }
+
+    /// Keypad Enter reports U+0003; screenpipe does not add it to text either.
+    @Test func keypadEnterIsNotText() {
+        #expect(key("\u{03}", keyCode: 76) == nil)
     }
 
     @Test func tabStaysTab() {

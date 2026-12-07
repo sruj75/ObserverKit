@@ -11,6 +11,6 @@ func stamp(_ relativeMs: Int64) -> EventStamp {
     )
 }
 
-func context(_ app: String = "Notes", pid: Int32 = 100, window: String? = "Doc") -> EventContext {
-    EventContext(appName: app, appPID: pid, windowTitle: window)
+func context(_ app: String = "Notes", window: String? = "Doc") -> EventContext {
+    EventContext(appName: app, windowTitle: window)
 }

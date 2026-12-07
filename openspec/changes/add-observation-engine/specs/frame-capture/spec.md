@@ -7,7 +7,7 @@ Captures what was on screen at meaningful moments — the focused window's text 
 ## ADDED Requirements
 
 ### Requirement: Capture triggers
-The system SHALL capture frames in response to these triggers, recording the trigger name in `capture_trigger`: `app_switch`, `window_focus`, `click`, `typing_pause`, `scroll_stop`, `idle`, `manual`.
+The system SHALL capture frames in response to these triggers, recording the trigger name in `capture_trigger`: `app_switch`, `window_focus`, `click`, `typing_pause`, `scroll_stop`, `key_press`, `clipboard`, `idle`, `manual`. A `key` event requests `key_press` and a `clipboard` event requests `clipboard`; `move` events request no capture.
 
 #### Scenario: App switch produces a frame
 - **WHEN** the user switches from Safari to Mail
@@ -21,6 +21,10 @@ The system SHALL capture frames in response to these triggers, recording the tri
 - **WHEN** a scroll gesture ends
 - **THEN** a frame capture is requested with trigger "scroll_stop"
 
+#### Scenario: Copy produces a frame request
+- **WHEN** the user copies text with Cmd+C
+- **THEN** a frame capture is requested with trigger "clipboard"
+
 ### Requirement: Idle fallback
 When no frame has been stored for 30 seconds while recording, the system SHALL request a capture with trigger `idle`.
 
@@ -29,7 +33,7 @@ When no frame has been stored for 30 seconds while recording, the system SHALL r
 - **THEN** at least two frames with trigger "idle" are requested in that period
 
 ### Requirement: Capture rate limits
-Captures SHALL be at least 200 ms apart. `typing_pause` captures SHALL additionally be at least 1.5 seconds apart; a `typing_pause` arriving inside that floor SHALL be deferred until the floor passes, not dropped. `app_switch`, `window_focus`, `scroll_stop`, `idle`, and `manual` SHALL bypass the 200 ms debounce.
+Captures SHALL be at least 200 ms apart. Soft checkpoints (`typing_pause`, `key_press`, `clipboard`) SHALL additionally be at least 1.5 seconds apart; a soft checkpoint arriving inside that floor SHALL be deferred until the floor passes, not dropped. `app_switch`, `window_focus`, `scroll_stop`, `idle`, and `manual` SHALL bypass the 200 ms debounce.
 
 #### Scenario: Rapid clicks
 - **WHEN** the user clicks five times within 150 ms

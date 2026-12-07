@@ -14,7 +14,7 @@ All captured data SHALL be stored only on the local machine. The system SHALL NO
 - **THEN** it opens no network connections carrying captured data
 
 ### Requirement: Excluded apps
-The system SHALL maintain a list of excluded apps, matched case-insensitively by substring of the app name, defaulting to: 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Keychain Access, Passwords. While an excluded app is focused, the system SHALL record no `text` or `scroll` events and no frames, and SHALL record no `click` events targeting an excluded app's windows.
+The system SHALL maintain a list of excluded apps, matched case-insensitively by substring of the app name, defaulting to: 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Keychain Access, Passwords. While an excluded app is focused, the system SHALL record no `text`, `key`, `move`, `scroll` or `clipboard` events and no frames, and SHALL record no `click` events targeting an excluded app's windows.
 
 #### Scenario: Typing in a password manager
 - **WHEN** the user focuses 1Password and types a master password
@@ -24,6 +24,10 @@ The system SHALL maintain a list of excluded apps, matched case-insensitively by
 - **WHEN** the user clicks a window belonging to Bitwarden
 - **THEN** no `click` event is recorded for that click
 
+#### Scenario: Copying in an excluded app, then switching away
+- **WHEN** the user presses Cmd+C in 1Password and switches to Safari before the next clipboard poll
+- **THEN** no `clipboard` event is recorded for that copy
+
 ### Requirement: Excluded app switch
 Switching to an excluded app SHALL record an `app_switch` event with the app name only, and SHALL NOT record a frame, window title, or URL.
 
@@ -32,7 +36,7 @@ Switching to an excluded app SHALL record an `app_switch` event with the app nam
 - **THEN** an `app_switch` row is written with `text_content` "Keychain Access", null `window_title`, and no frame
 
 ### Requirement: Private browsing windows
-Windows whose title indicates private browsing (for example containing "Incognito", "InPrivate", "Private Browsing", or ending in "- Private") SHALL be treated like excluded apps: no clicks, text, scrolls, frames, titles, or URLs.
+Windows whose title indicates private browsing (for example containing "Incognito", "InPrivate", "Private Browsing", or ending in "- Private") SHALL be treated like excluded apps: no clicks, text, keys, moves, scrolls, clipboard events, frames, titles, or URLs.
 
 #### Scenario: Incognito window
 - **WHEN** the user types in a Chrome window titled "New Tab - Google Chrome (Incognito)"
@@ -48,6 +52,28 @@ Clicks on password fields (secure text fields, or elements whose role or name in
 #### Scenario: Frame of a login form
 - **WHEN** a frame is captured of a form with a filled password field
 - **THEN** the password field's contents are not in `accessibility_text`
+
+### Requirement: PII redaction
+Before storage, the system SHALL redact personal data and secrets from typed text, clipboard content, element values, and ancestor names using screenpipe's PII pattern list, replacing each match with its bracketed tag (such as `[EMAIL]`), and for a password keyword followed by a value keeping the keyword and replacing the value with `[PASSWORD]`.
+
+#### Scenario: Typing an email address
+- **WHEN** the user types "mail me at jane@example.com"
+- **THEN** the `text` row's `text_content` is "mail me at [EMAIL]"
+
+#### Scenario: Copying an API key
+- **WHEN** the user copies a GitHub token starting with "ghp_"
+- **THEN** the `clipboard` row's `text_content` contains "[GITHUB_TOKEN]" and not the token
+
+#### Scenario: Pattern coverage
+- **WHEN** captured text contains a credit card number, SSN, phone number, IP address, JWT, private key header, database connection string, URL with credentials, or a known service's API key or token
+- **THEN** each is replaced by its tag before the row is written
+
+### Requirement: Clipboard content toggle
+Clipboard recording and clipboard-content recording SHALL be on by default and separately switchable off. When clipboard-content recording is off, `clipboard` events SHALL be recorded without `text_content`.
+
+#### Scenario: Content off
+- **WHEN** clipboard-content recording is off and the user copies text
+- **THEN** a `clipboard` row is written with null `text_content`
 
 ### Requirement: Secure input
 While macOS Secure Event Input is active, the system SHALL record no `text` events, and any partially buffered typing burst SHALL be discarded.

@@ -29,7 +29,7 @@ import Testing
         let eventResult = buffer.flushIfDue(now: at(lastKeyMs + 300))
         let event = try #require(eventResult)
         #expect(event.kind == .text("hello"))
-        #expect(event.textLength == 5)
+        #expect(event.columns.textLength == 5)
         #expect(event.stamp == stamp(0))
         #expect(buffer.flush() == nil)
     }
@@ -53,20 +53,10 @@ import Testing
 
     @Test func appChangeSplitsBurst() {
         var buffer = TextBuffer()
-        type(chars("ab"), into: &buffer, context: context("Notes", pid: 1), startMs: 0)
-        let split = type(chars("c"), into: &buffer, context: context("Mail", pid: 2), startMs: 100)
+        type(chars("ab"), into: &buffer, context: context("Notes"), startMs: 0)
+        let split = type(chars("c"), into: &buffer, context: context("Mail"), startMs: 100)
         #expect(split.map(\.kind) == [.text("ab")])
         #expect(split.first?.context.appName == "Notes")
-    }
-
-    @Test func urlChangeAloneDoesNotSplit() {
-        var buffer = TextBuffer()
-        var ctx = context("Safari", window: "Page")
-        ctx.browserURL = "https://a.example"
-        type(chars("ab"), into: &buffer, context: ctx, startMs: 0)
-        ctx.browserURL = "https://b.example"
-        #expect(type(chars("c"), into: &buffer, context: ctx, startMs: 100).isEmpty)
-        #expect(buffer.flush()?.kind == .text("abc"))
     }
 
     @Test func deadlineTracksLastKeystroke() {
@@ -126,7 +116,7 @@ import Testing
         type([.text("e"), .text("\u{301}"), .backspace], into: &buffer, context: context(), startMs: 0)
         let event = buffer.flush()
         #expect(event?.kind == .text("e"))
-        #expect(event?.textLength == 1)
+        #expect(event?.columns.textLength == 1)
     }
 
     @Test func discardDropsPendingText() {

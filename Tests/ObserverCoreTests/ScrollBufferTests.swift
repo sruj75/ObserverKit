@@ -6,16 +6,20 @@ import Testing
 
     private func at(_ ms: Int) -> ContinuousClock.Instant { t0 + .milliseconds(ms) }
 
+    /// A tick over the focused app (pid 100) unless `pid` says otherwise.
     private func tick(
-        ms: Int, dx: Int = 0, dy: Int = -1, pid: Int32 = 100, focused: EventContext = context("Safari"),
-        x: Int = 500, y: Int = 300
+        ms: Int, dx: Int = 0, dy: Int = -1, pid: Int32 = 100, focusedPID: Int32 = 100,
+        focused: EventContext = context("Safari"), x: Int = 500, y: Int = 300
     ) -> ScrollTick {
-        ScrollTick(targetPID: pid, x: x, y: y, deltaX: dx, deltaY: dy, focused: focused, stamp: stamp(Int64(ms)))
+        ScrollTick(
+            targetPID: pid, x: x, y: y, deltaX: dx, deltaY: dy,
+            focusedPID: focusedPID, focused: focused, stamp: stamp(Int64(ms))
+        )
     }
 
     private func deltaY(_ event: UIEvent?) -> Int? {
         guard case .scroll(_, _, _, let dy)? = event?.kind else { return nil }
-        return dy
+        return Int(dy)
     }
 
     @Test func singleFlickIsOneEventWithSummedDeltas() throws {
@@ -60,11 +64,12 @@ import Testing
         #expect(buffer.deadline == at(1_000))
     }
 
+    /// screenpipe `target_pid_change_splits_bursts`: unattributed ticks over two apps never merge.
     @Test func targetPIDChangeSplits() {
         var buffer = ScrollBuffer()
-        let focused = context("Safari", pid: 1)
-        _ = buffer.push(tick(ms: 0, dy: -10, pid: 1, focused: focused), now: at(0))
-        let first = buffer.push(tick(ms: 50, dy: -7, pid: 2, focused: focused), now: at(50))
+        _ = buffer.push(tick(ms: 0, dy: -10, pid: 200), now: at(0))
+        let first = buffer.push(tick(ms: 50, dy: -7, pid: 300), now: at(50))
+        #expect(first?.context == EventContext())
         #expect(deltaY(first) == -10)
         #expect(deltaY(buffer.flush()) == -7)
     }
@@ -83,15 +88,22 @@ import Testing
     }
 
     @Test func backgroundWindowScrollIsUnattributed() {
-        // Scrolling a window of another app under the cursor: keep the target pid, not the focused app's name.
-        let scrollTick = tick(ms: 0, pid: 200, focused: context("Safari", pid: 100))
-        #expect(scrollTick.context == EventContext(appPID: 200))
+        // Scrolling another app's window under the cursor: no app name or window title.
+        #expect(tick(ms: 0, pid: 200, focusedPID: 100).context == EventContext())
     }
 
-    @Test(arguments: [Int32(100), Int32(0)])
+    @Test(arguments: [Int32(100), Int32(0), Int32(-1)])
     func focusedOrUnknownTargetKeepsFocusedContext(pid: Int32) {
-        let focused = context("Safari", pid: 100)
-        #expect(tick(ms: 0, pid: pid, focused: focused).context == focused)
+        #expect(tick(ms: 0, pid: pid, focusedPID: 100).context == context("Safari"))
+    }
+
+    /// screenpipe `saturates_delta_sums_into_i16`.
+    @Test func saturatesDeltaSumsIntoInt16() {
+        var buffer = ScrollBuffer(gap: .seconds(10), maxBurst: .seconds(3_600))
+        for i in 0..<40 {
+            _ = buffer.push(tick(ms: i, dx: 2_000, dy: Int(Int16.min)), now: at(i))
+        }
+        #expect(buffer.flush()?.kind == .scroll(x: 500, y: 300, deltaX: Int16.max, deltaY: Int16.min))
     }
 
     @Test func gapStartsNewGestureOnNextTick() {
