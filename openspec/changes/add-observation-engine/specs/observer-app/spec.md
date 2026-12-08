@@ -27,6 +27,13 @@ The menu SHALL show the status of Accessibility, Input Monitoring, and Screen Re
 - **WHEN** Accessibility is not granted and the user grants it in System Settings
 - **THEN** within a few seconds the menu shows it as granted and click attribution and frame text start working
 
+### Requirement: Browser private-window check permission
+The menu SHALL show a "Private-window check for Chrome-based browsers" row that reports whether Automation permission is granted for the running Chrome-based browsers, with an action that requests it. The app SHALL NOT request Automation permission from anywhere else.
+
+#### Scenario: Allowing the check
+- **WHEN** the user chooses the row's action while Chrome is running
+- **THEN** macOS asks whether Neuroprod Observer may control Google Chrome, and after the user allows it the row shows it as granted
+
 ### Requirement: Partial-permission operation
 The app SHALL record whatever its granted permissions allow: without Accessibility it records only `app_switch` events; without Input Monitoring it records no click, text, key, move, or scroll events, and records clipboard events from pasteboard polling only; without Screen Recording it stores frames without screenshots or OCR.
 

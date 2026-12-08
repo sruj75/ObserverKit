@@ -108,10 +108,16 @@ A click's `element_ancestors` SHALL be a JSON array of the element's containers 
 - **THEN** the first entry of `element_ancestors` has `role` "AXWindow" and `name` "Inbox", and an entry with `role` "AXToolbar" follows
 
 ### Requirement: Unattributable clicks are dropped
-A click SHALL be dropped when its element cannot be resolved within 2 seconds, when the element's process differs from the click's target process, or when it targets the observer app itself.
+A click SHALL be dropped when its element cannot be resolved within 2 seconds, when the element's process differs from the click's target process, when it targets the observer app itself, or when the clicked window or its title cannot be read or the title is blank (the private-window check cannot run without it).
+
+Screenpipe parity: same drop reasons as screenpipe's click attribution, including `MissingWindowTitle`.
 
 #### Scenario: Clicking the observer's own menu
 - **WHEN** the user clicks the Neuroprod Observer menu bar item
+- **THEN** no `click` row is written
+
+#### Scenario: Clicking a menu bar menu
+- **WHEN** the user clicks a menu in the menu bar, which belongs to no window
 - **THEN** no `click` row is written
 
 ### Requirement: Typing bursts

@@ -32,7 +32,7 @@ Sources/
     Model/             UIEvent (+ row columns), Frame, CaptureTrigger, ElementContext, Modifiers, screenpipe text/JSON helpers
     Aggregation/       TextBuffer, ScrollBuffer, key/clipboard classification, MouseMoveThrottle, ClipboardGate
     Capture/           CaptureScheduler, ContentHash, TextQuality (thin-text rule)
-    Privacy/           PrivacyPolicy (excluded apps, private titles, password fields), PIIRedactor
+    Privacy/           PrivacyPolicy (excluded apps, private windows, password fields), BrowserPrivacy (browser query catalog, parser, cache), PIIRedactor
     Storage/           AppDatabase (GRDB, migrations), EventWriter, SnapshotStore
   ObserverMac/         system adapters
     InputTap           CGEventTap on a dedicated thread
@@ -42,6 +42,7 @@ Sources/
     ScreenCapturer     ScreenCaptureKit screenshot of one display
     TextRecognizer     Vision OCR
     ClipboardMonitor   NSPasteboard reads on Cmd+C/X/V and a 750 ms changeCount poll
+    BrowserPrivacyProbe  Automation permission check + osascript incognito query for Chrome-based browsers
     SystemState        lock/sleep/screensaver, Secure Input, permissions
   NeuroprodObserver/   executable: AppDelegate, MenuBarController, Recorder (wiring)
 Tests/ObserverCoreTests/
@@ -91,7 +92,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - A 750 ms poll of `NSPasteboard.changeCount` emits op `p` for changes made any other way (menus, drag, other apps). It is seeded with the count at start, so content copied before launch is not recorded, and it keeps working without Input Monitoring.
   - A read is taken only when the change count is the same before and after reading (up to three tries), so content is never labeled with the wrong change.
   - `ClipboardGate` (pure, screenpipe's `ClipboardDelivery`), shared by the shortcut path and the poll and seeded with the change count at start, drops a copy, cut, or polled event whose change count is not newer than the last admitted one; paste always passes.
-  - **Deliberate difference:** the Recorder calls `ClipboardGate.admit` before the privacy check. A copy blocked in an excluded app or private window still uses up its change count, so the poll cannot record it a moment later under the next focused app. Screenpipe advances the watermark only on delivery, which leaves that race open.
+  - **Deliberate difference:** the Recorder calls `ClipboardGate.admit` before the privacy check. A copy blocked in an excluded app still uses up its change count, so the poll cannot record it a moment later under the next focused app. Screenpipe advances the watermark only on delivery, which leaves that race open.
   - Text is truncated to 1000 bytes and then PII-redacted, in screenpipe's order. The op's ASCII code goes to `modifiers` and the text to `text_content`. Each event requests a `clipboard` trigger.
 - **Attribution and row semantics (screenpipe's `to_db_insert`):**
   - `app_pid` is stored only for `app_switch`. `browser_url` is stored only for clicks.
@@ -199,7 +200,7 @@ The `visual_change` trigger (screen changes with no input) is left out of v1. Th
   - `LSMinimumSystemVersion` = 14.0
 - **Signing:**
   - It signs with `$SIGN_IDENTITY` if set. Otherwise it uses the first "Developer ID Application" or "Apple Development" identity from `security find-identity`. If there is none, it signs ad-hoc.
-  - The app is not sandboxed, because the event tap and AX need that. It is signed with hardened runtime.
+  - The app is not sandboxed, because the event tap and AX need that. It is signed with hardened runtime and the `com.apple.security.automation.apple-events` entitlement, and `Info.plist` carries `NSAppleEventsUsageDescription` for the browser private-window check.
 - **Why the identity matters:** macOS ties permission grants to the code signature. With a stable identity, grants survive rebuilds. With ad-hoc signing, every build has to be granted again. The script prints which case applies.
 
 ### 11. Testing
@@ -211,7 +212,7 @@ The `visual_change` trigger (screen changes with no input) is left out of v1. Th
 - Key/clipboard classification, `MouseMoveThrottle`, `ClipboardGate`.
 - `PIIRedactor`: screenpipe's pattern cases.
 - `CaptureScheduler`: debounce, the typing floor and its deferral, hard-checkpoint bypass, dedup, the 30 s forced write.
-- `PrivacyPolicy`: excluded-app substring matching, private titles in several languages, password-field detection.
+- `PrivacyPolicy`: excluded-app substring matching, private titles in several languages, password-field detection; `BrowserWindowModeCache` and the AppleScript output parser.
 - The thin-text rule and FNV hash vectors.
 - `AppDatabase`: migrations on a temp file, FTS insert/update/delete triggers, batch flush, the token→`frame_id` link, and snapshot cleanup when an insert fails.
 
@@ -223,7 +224,7 @@ The `ObserverMac` adapters are checked manually against the spec scenarios using
 - **[Screen Recording grant may only take effect after relaunch]** → the menu shows "Relaunch to apply" when the grant is detected but capture still fails.
 - **[A one-shot screenshot per capture costs more than a stream]** → it is bounded by the 200 ms debounce and dedup. It can move to a persistent `SCStream` behind the same interface.
 - **[An AX call hangs in an unresponsive app]** → messaging timeouts, the 250 ms walk budget, and a single ax queue, so at worst one capture is late. Click requests older than 2 s are dropped.
-- **[Typed text and clipboard content are sensitive]** → both are on by default, as in screenpipe. Excluded apps, private windows, password fields and Secure Input always block typed text; excluded apps and private windows block clipboard events. Both pass through `PIIRedactor` before storage. Pausing clears the buffers, and the typed-text toggle sits at the top level of the menu.
+- **[Typed text and clipboard content are sensitive]** → both are on by default, as in screenpipe. Excluded apps, password fields and Secure Input always block typed text, and excluded apps block clipboard events; private windows block clicks and frames but not input (screenpipe parity, see the `capture-privacy` spec). Concealed pasteboard content is never stored. Both pass through `PIIRedactor` before storage. Pausing clears the buffers, and the typed-text toggle sits at the top level of the menu.
 - **[The event tap is disabled by the system under load]** → re-enable on `tapDisabledBy*`, and log when it happens.
 - **[No `visual_change` trigger]** → a video or auto-updating page between inputs is captured only every 30 s. This is an accepted v1 limitation.
 - **[Unbounded disk growth]** → there is no retention in v1. "Open Data Folder" makes the size visible. Retention is a follow-up change.

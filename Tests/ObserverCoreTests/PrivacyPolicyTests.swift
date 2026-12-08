@@ -179,12 +179,44 @@ import Testing
         #expect(policy.verdict(for: excludedAndPrivate) == .excludedApp)
     }
 
-    @Test(arguments: [EventType.text, .key, .move, .scroll, .clipboard, .windowFocus])
-    func focusGatedTypes(type: EventType) {
+    /// Screenpipe parity: private windows don't block input; excluded apps and the observer do.
+    @Test(arguments: [EventType.text, .key, .move, .scroll, .clipboard])
+    func inputTypes(type: EventType) {
         #expect(policy.decision(for: type, focus: normal) == .record)
+        #expect(policy.decision(for: type, focus: incognito) == .record)
         #expect(policy.decision(for: type, focus: excluded) == .drop)
-        #expect(policy.decision(for: type, focus: incognito) == .drop)
         #expect(policy.decision(for: type, focus: ownByBundle) == .drop)
+    }
+
+    /// `window_focus` carries the title, so a private window blocks it.
+    @Test func windowFocus() {
+        #expect(policy.decision(for: .windowFocus, focus: normal) == .record)
+        #expect(policy.decision(for: .windowFocus, focus: incognito) == .drop)
+        #expect(policy.decision(for: .windowFocus, focus: excluded) == .drop)
+        #expect(policy.decision(for: .windowFocus, focus: ownByBundle) == .drop)
+    }
+
+    @Test(arguments: [EventType.text, .key])
+    func passwordFocusBlocksTyping(type: EventType) {
+        var focus = normal
+        focus.passwordFieldFocused = true
+        #expect(policy.decision(for: type, focus: focus) == .drop)
+        focus.windowTitle = "New Tab (Incognito)"
+        #expect(policy.decision(for: type, focus: focus) == .drop)
+    }
+
+    @Test(arguments: [EventType.move, .scroll, .clipboard, .windowFocus, .appSwitch])
+    func passwordFocusLeavesOtherTypes(type: EventType) {
+        var focus = normal
+        focus.passwordFieldFocused = true
+        #expect(policy.decision(for: type, focus: focus) == .record)
+    }
+
+    /// Screenpipe's `MissingWindowTitle`: without a title the private-window check can't run.
+    @Test(arguments: [nil, "", "   ", "\n"] as [String?])
+    func clicksWithoutAWindowTitleAreDropped(title: String?) {
+        let target = PrivacyTarget(appName: "Finder", pid: 20, windowTitle: title)
+        #expect(policy.decision(for: .click, focus: normal, clickTarget: target) == .drop)
     }
 
     /// An excluded app or private window keeps an `app_switch` with the name only; the observer gets none.
@@ -211,5 +243,99 @@ import Testing
         #expect(!policy.allowsFrame(focus: excluded))
         #expect(!policy.allowsFrame(focus: incognito))
         #expect(!policy.allowsFrame(focus: ownByBundle))
+    }
+}
+
+@Suite struct PrivateWindowSignalTests {
+    private let policy = PrivacyPolicy()
+
+    private func chrome(title: String = "Wikipedia", identifier: String? = nil, report: BrowserReport = .notAsked) -> PrivacyTarget {
+        PrivacyTarget(appName: "Google Chrome", bundleID: "com.google.Chrome", pid: 30, windowTitle: title,
+                      windowIdentifier: identifier, browserReport: report)
+    }
+
+    @Test(arguments: ["bigIncognitoBrowserWindow-1", "PrivateWindow", "INCOGNITO", "x-private-y"])
+    func identifierMarksPrivate(identifier: String) {
+        #expect(policy.verdict(for: chrome(identifier: identifier)) == .privateWindow)
+    }
+
+    @Test(arguments: ["bigBrowserWindow-1", "AXStandardWindow", "", "priv-ate"])
+    func ordinaryIdentifiers(identifier: String) {
+        #expect(policy.verdict(for: chrome(identifier: identifier)) == .allowed)
+    }
+
+    @Test func browserReports() {
+        #expect(policy.verdict(for: chrome(report: .privateWindow)) == .privateWindow)
+        #expect(policy.verdict(for: chrome(report: .pending)) == .privateWindow)
+        #expect(policy.verdict(for: chrome(report: .normal)) == .allowed)
+        #expect(policy.verdict(for: chrome(report: .notAsked)) == .allowed)
+    }
+
+    /// The browser saying "normal" doesn't override the title check (screenpipe runs both).
+    @Test func titleStillCountsWhenBrowserSaysNormal() {
+        #expect(policy.verdict(for: chrome(title: "Neuer Tab (Inkognito)", report: .normal)) == .privateWindow)
+    }
+
+    /// Pending blocks clicks and frames only; typing goes on (screenpipe parity).
+    @Test func pendingBlocksClicksAndFramesOnly() {
+        let pending = chrome(report: .pending)
+        #expect(policy.decision(for: .click, focus: pending, clickTarget: pending) == .drop)
+        #expect(!policy.allowsFrame(focus: pending))
+        #expect(policy.decision(for: .text, focus: pending) == .record)
+    }
+
+    @Test func excludedExtensionPage() {
+        let popup = PrivacyTarget(appName: "Google Chrome", windowTitle: "New Login", extensionPageText: ["New Login", "Bitwarden"])
+        #expect(policy.verdict(for: popup) == .excludedApp)
+        #expect(policy.decision(for: .text, focus: popup) == .drop)
+        #expect(policy.decision(for: .appSwitch, focus: popup) == .appNameOnly)
+        let other = PrivacyTarget(appName: "Google Chrome", windowTitle: "Dark Reader", extensionPageText: ["Dark Reader", "Settings"])
+        #expect(policy.verdict(for: other) == .allowed)
+    }
+
+    /// Only extension pages are checked: a normal page mentioning 1Password is just a title.
+    @Test func normalPageMentioningAPasswordManager() {
+        #expect(policy.verdict(for: chrome(title: "1Password review - The Verge")) == .allowed)
+    }
+
+    @Test(arguments: [
+        ("chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html", true),
+        ("moz-extension://1234/popup.html", true),
+        ("safari-web-extension://ABCD/popup.html", true),
+        ("extension://abc/popup.html", true),
+        ("CHROME-EXTENSION://abc", true),
+        ("https://bitwarden.com", false),
+        ("chrome://settings", false),
+        ("not a url", false),
+    ])
+    func extensionURLs(url: String, expected: Bool) {
+        #expect(PrivacyPolicy.isBrowserExtensionURL(url) == expected)
+    }
+
+    @Test func nilURLIsNotAnExtension() {
+        #expect(!PrivacyPolicy.isBrowserExtensionURL(nil))
+    }
+}
+
+@Suite struct ClipboardContentTests {
+    private let policy = PrivacyPolicy()
+    private let safari = PrivacyTarget(appName: "Safari", windowTitle: "Sign in")
+
+    @Test(arguments: [
+        (["public.utf8-plain-text"], true),
+        (["public.utf8-plain-text", "org.nspasteboard.ConcealedType"], false),
+        (["org.nspasteboard.TransientType", "public.utf8-plain-text"], false),
+        (["org.nspasteboard.AutoGeneratedType", "public.utf8-plain-text"], true),
+        ([], true),
+    ])
+    func pasteboardMarkers(types: [String], allowed: Bool) {
+        #expect(policy.clipboardContentAllowed(focus: safari, pasteboardTypes: types) == allowed)
+    }
+
+    @Test func pasteIntoPasswordFieldDropsContent() {
+        var focus = safari
+        focus.passwordFieldFocused = true
+        #expect(!policy.clipboardContentAllowed(focus: focus, pasteboardTypes: ["public.utf8-plain-text"]))
+        #expect(policy.decision(for: .clipboard, focus: focus) == .record)
     }
 }
