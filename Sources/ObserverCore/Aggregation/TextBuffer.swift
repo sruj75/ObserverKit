@@ -74,7 +74,7 @@ public struct TextBuffer: Sendable {
         return UIEvent(stamp: burst.stamp, context: burst.context, kind: .text(String(burst.text)))
     }
 
-    /// Drops any buffered text without emitting it (pause, lock, Secure Input).
+    /// Drops any buffered text without emitting it (pause, lock).
     public mutating func discard() {
         current = nil
     }

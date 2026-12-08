@@ -6,10 +6,8 @@
 /// not newer than the last admitted one and is dropped. Pastes pass `nil` and are always
 /// admitted, since pasting twice is two actions.
 ///
-/// Call `admit` before the privacy decision, and record the event only if it is admitted and
-/// allowed. A copy blocked by privacy (for example in an excluded app) then still uses up its
-/// change count, so the poll cannot record it later under whatever app is focused by then.
-/// Screenpipe advances its watermark only on delivery and has that race; we close it on purpose.
+/// Call `admit` only for an event that passed the privacy check, so the watermark advances only on
+/// delivery, as in screenpipe.
 public struct ClipboardGate: Sendable {
     private var lastAdmitted: Int?
 

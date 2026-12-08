@@ -108,10 +108,16 @@ A click's `element_ancestors` SHALL be a JSON array of the element's containers 
 - **THEN** the first entry of `element_ancestors` has `role` "AXWindow" and `name` "Inbox", and an entry with `role` "AXToolbar" follows
 
 ### Requirement: Unattributable clicks are dropped
-A click SHALL be dropped when its element cannot be resolved within 2 seconds, when the element's process differs from the click's target process, or when it targets the observer app itself.
+A click SHALL be dropped when it is in the top 30 points of the screen (menu bar), the app name is unknown, the element can't be resolved within 2 s, the element's process differs from the click's target, it targets the observer, or the window's title (`AXTitle`, else `AXDescription`) is missing or blank.
+
+Screenpipe parity: same drops as `validate_click_preflight` and `validate_click_window_title`.
 
 #### Scenario: Clicking the observer's own menu
 - **WHEN** the user clicks the Neuroprod Observer menu bar item
+- **THEN** no `click` row is written
+
+#### Scenario: Clicking a menu bar menu
+- **WHEN** the user clicks a menu in the menu bar, which belongs to no window
 - **THEN** no `click` row is written
 
 ### Requirement: Typing bursts
@@ -167,6 +173,15 @@ When clipboard recording is enabled (the default), the system SHALL record a `cl
 #### Scenario: Copying text
 - **WHEN** the user selects "hello" and presses Cmd+C
 - **THEN** one `clipboard` row is written with `modifiers` 99 and `text_content` "hello"
+
+### Requirement: Clipboard focus check
+A `clipboard` event SHALL be recorded only if the focused app passes the privacy rules both before the pasteboard is read and after the read, with the same focus throughout; otherwise it SHALL be dropped.
+
+Screenpipe parity: same as screenpipe's `with_allowed_focus`.
+
+#### Scenario: Focus moves into an excluded app during the read
+- **WHEN** the user presses Cmd+C in Notes and 1Password becomes focused before the delayed pasteboard read finishes
+- **THEN** no `clipboard` row is written for that copy
 
 ### Requirement: Clipboard deduplication
 A copy, cut or polled change SHALL NOT be recorded twice for the same pasteboard change; pastes SHALL always be recorded. Pasteboard content present before recording started SHALL NOT be recorded.

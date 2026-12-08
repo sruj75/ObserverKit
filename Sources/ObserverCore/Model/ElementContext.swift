@@ -48,7 +48,8 @@ public struct ElementContext: Sendable, Equatable {
     public let ancestors: [AncestorHop]
 
     /// Applies screenpipe's processing order: name, description and value are truncated by UTF-8
-    /// bytes, then `redact` (PII removal) runs on the truncated value and on each ancestor name.
+    /// bytes, then `redact` (PII removal, `PIIRedactor.redact` by default) runs on the truncated
+    /// value and on each ancestor name.
     /// Use `maxValueBytes: maxFocusedValueBytes` for the focused element of `app_switch` and
     /// `window_focus` events.
     ///
@@ -64,7 +65,7 @@ public struct ElementContext: Sendable, Equatable {
         bounds: ElementBounds? = nil,
         ancestors: [AncestorHop] = [],
         maxValueBytes: Int = maxClickValueBytes,
-        redact: (String) -> String = { $0 }
+        redact: (String) -> String = PIIRedactor.redact
     ) {
         self.role = role
         self.name = name?.truncatedUTF8(maxBytes: Self.maxNameBytes)
@@ -82,5 +83,15 @@ public struct ElementContext: Sendable, Equatable {
             chain = Array(chain.prefix(head) + chain.suffix(Self.maxAncestorHops - head))
         }
         self.ancestors = chain
+    }
+
+    /// The stored name of a password field.
+    public static let passwordFieldName = "[password field]"
+
+    /// A password field (`PrivacyPolicy.isPasswordField`) as recorded: role, bounds and
+    /// "[password field]" only. Value, description and ancestors are dropped, because surrounding
+    /// container names often reveal the site or account.
+    public static func passwordField(role: String, bounds: ElementBounds?) -> ElementContext {
+        ElementContext(role: role, name: passwordFieldName, bounds: bounds)
     }
 }
