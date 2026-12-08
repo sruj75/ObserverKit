@@ -6,35 +6,39 @@ import Testing
 
     @Test(arguments: PrivacyPolicy.defaultExcludedApps)
     func defaultListMatches(app: String) {
-        #expect(policy.isExcludedApp(app))
-        #expect(policy.isExcludedApp(app.uppercased()))
+        #expect(!policy.shouldCaptureApp(app))
+        #expect(!policy.shouldCaptureApp(app.uppercased()))
     }
 
-    @Test(arguments: ["1Password 8", "1password", "bitwarden", "KeePassXC Beta", "Apple Passwords"])
+    /// Screenpipe's `test_app_exclusion` ("1password 7") and other substring matches.
+    @Test(arguments: ["1Password 8", "1password 7", "bitwarden", "KeePassXC Beta"])
     func matchesCaseInsensitiveSubstring(app: String) {
-        #expect(policy.isExcludedApp(app))
+        #expect(!policy.shouldCaptureApp(app))
     }
 
-    @Test(arguments: ["Passwordless Demo", "Pass", "Notes", "Keychain", "Safari", "Dash", ""])
-    func lookalikesAreNotExcluded(app: String) {
-        #expect(!policy.isExcludedApp(app))
+    /// Apple's Passwords app is not on screenpipe's list.
+    @Test(arguments: ["Passwordless Demo", "Pass", "Notes", "Keychain", "Safari", "Dash", "Passwords"])
+    func lookalikesAreCaptured(app: String) {
+        #expect(policy.shouldCaptureApp(app))
     }
 
-    @Test func nilNameIsNotExcluded() {
-        #expect(!policy.isExcludedApp(nil))
+    /// Screenpipe's `MissingAppName`: an unknown app is not captured.
+    @Test(arguments: [nil, "", "   "] as [String?])
+    func unknownAppIsNotCaptured(app: String?) {
+        #expect(!policy.shouldCaptureApp(app))
     }
 
     @Test func customListReplacesDefaults() {
         let custom = PrivacyPolicy(excludedApps: ["Signal"])
-        #expect(custom.isExcludedApp("signal"))
-        #expect(!custom.isExcludedApp("1Password"))
+        #expect(!custom.shouldCaptureApp("signal"))
+        #expect(custom.shouldCaptureApp("1Password"))
     }
 
     /// An empty substring would match every app; blank entries from `defaults write` are ignored.
     @Test func blankEntriesExcludeNothing() {
         let custom = PrivacyPolicy(excludedApps: ["", "  ", " Signal "])
-        #expect(!custom.isExcludedApp("Notes"))
-        #expect(custom.isExcludedApp("Signal"))
+        #expect(custom.shouldCaptureApp("Notes"))
+        #expect(!custom.shouldCaptureApp("Signal"))
     }
 }
 
@@ -148,194 +152,87 @@ import Testing
     }
 }
 
-@Suite struct PrivacyVerdictTests {
-    private let policy = PrivacyPolicy(ownPID: 4242)
+@Suite struct FocusEventTests {
+    private let policy = PrivacyPolicy()
 
-    private let normal = PrivacyTarget(appName: "Safari", bundleID: "com.apple.Safari", pid: 10, windowTitle: "Apple")
-    private let excluded = PrivacyTarget(appName: "1Password", pid: 11, windowTitle: "Vault")
-    private let incognito = PrivacyTarget(appName: "Google Chrome", pid: 12, windowTitle: "New Tab - Google Chrome (Incognito)")
-    private let ownByBundle = PrivacyTarget(appName: "Neuroprod Observer", bundleID: "com.neuroprod.observer", pid: 99)
-    private let ownByPID = PrivacyTarget(appName: "NeuroprodObserver", pid: 4242)
-
-    @Test func verdicts() {
-        #expect(policy.verdict(for: normal) == .allowed)
-        #expect(policy.verdict(for: excluded) == .excludedApp)
-        #expect(policy.verdict(for: incognito) == .privateWindow)
-        #expect(policy.verdict(for: ownByBundle) == .ownApp)
-        #expect(policy.verdict(for: ownByPID) == .ownApp)
-        #expect(policy.verdict(for: PrivacyTarget()) == .allowed)
+    @Test func excludedAppBlocks() {
+        #expect(!policy.allowsFocusEvents(PrivacyTarget(appName: "1Password", windowTitle: "Vault")))
     }
 
-    @Test func ownAppNeedsAMatchingIdentity() {
-        let noIdentity = PrivacyPolicy(ownBundleID: nil, ownPID: nil)
-        #expect(noIdentity.verdict(for: ownByBundle) == .allowed)
-        #expect(!policy.isOwnApp(PrivacyTarget(bundleID: "com.neuroprod.observer.helper", pid: 1)))
+    /// Screenpipe's focus gate does not check private windows: input there is recorded.
+    @Test func privateWindowIsAllowed() {
+        #expect(policy.allowsFocusEvents(PrivacyTarget(appName: "Google Chrome", windowTitle: "New Tab - Google Chrome (Incognito)")))
+        #expect(policy.allowsFocusEvents(PrivacyTarget(appName: "Arc", windowTitle: "Docs", windowIdentifier: "bigIncognitoBrowserWindow-1")))
     }
 
-    @Test func precedenceIsOwnThenExcludedThenPrivate() {
-        let all = PrivacyTarget(appName: "1Password", bundleID: "com.neuroprod.observer", windowTitle: "(Incognito)")
-        #expect(policy.verdict(for: all) == .ownApp)
-        let excludedAndPrivate = PrivacyTarget(appName: "Bitwarden", windowTitle: "Private Browsing")
-        #expect(policy.verdict(for: excludedAndPrivate) == .excludedApp)
+    @Test func unknownAppBlocks() {
+        #expect(!policy.allowsFocusEvents(PrivacyTarget(windowTitle: "Untitled")))
     }
 
-    /// Screenpipe parity: private windows don't block input; excluded apps and the observer do.
-    @Test(arguments: [EventType.text, .key, .move, .scroll, .clipboard])
-    func inputTypes(type: EventType) {
-        #expect(policy.decision(for: type, focus: normal) == .record)
-        #expect(policy.decision(for: type, focus: incognito) == .record)
-        #expect(policy.decision(for: type, focus: excluded) == .drop)
-        #expect(policy.decision(for: type, focus: ownByBundle) == .drop)
-    }
-
-    /// `window_focus` carries the title, so a private window blocks it.
-    @Test func windowFocus() {
-        #expect(policy.decision(for: .windowFocus, focus: normal) == .record)
-        #expect(policy.decision(for: .windowFocus, focus: incognito) == .drop)
-        #expect(policy.decision(for: .windowFocus, focus: excluded) == .drop)
-        #expect(policy.decision(for: .windowFocus, focus: ownByBundle) == .drop)
-    }
-
-    @Test(arguments: [EventType.text, .key])
-    func passwordFocusBlocksTyping(type: EventType) {
-        var focus = normal
-        focus.passwordFieldFocused = true
-        #expect(policy.decision(for: type, focus: focus) == .drop)
-        focus.windowTitle = "New Tab (Incognito)"
-        #expect(policy.decision(for: type, focus: focus) == .drop)
-    }
-
-    @Test(arguments: [EventType.move, .scroll, .clipboard, .windowFocus, .appSwitch])
-    func passwordFocusLeavesOtherTypes(type: EventType) {
-        var focus = normal
-        focus.passwordFieldFocused = true
-        #expect(policy.decision(for: type, focus: focus) == .record)
-    }
-
-    /// Screenpipe's `MissingWindowTitle`: without a title the private-window check can't run.
-    @Test(arguments: [nil, "", "   ", "\n"] as [String?])
-    func clicksWithoutAWindowTitleAreDropped(title: String?) {
-        let target = PrivacyTarget(appName: "Finder", pid: 20, windowTitle: title)
-        #expect(policy.decision(for: .click, focus: normal, clickTarget: target) == .drop)
-    }
-
-    /// An excluded app or private window keeps an `app_switch` with the name only; the observer gets none.
-    @Test func appSwitch() {
-        #expect(policy.decision(for: .appSwitch, focus: normal) == .record)
-        #expect(policy.decision(for: .appSwitch, focus: excluded) == .appNameOnly)
-        #expect(policy.decision(for: .appSwitch, focus: incognito) == .appNameOnly)
-        #expect(policy.decision(for: .appSwitch, focus: ownByBundle) == .drop)
-        #expect(policy.decision(for: .appSwitch, focus: ownByPID) == .drop)
-    }
-
-    /// Clicks are judged by the clicked app and window, not the focused one.
-    @Test func clicksUseTheClickTarget() {
-        #expect(policy.decision(for: .click, focus: normal, clickTarget: normal) == .record)
-        #expect(policy.decision(for: .click, focus: normal, clickTarget: excluded) == .drop)
-        #expect(policy.decision(for: .click, focus: normal, clickTarget: incognito) == .drop)
-        #expect(policy.decision(for: .click, focus: normal, clickTarget: ownByPID) == .drop)
-        #expect(policy.decision(for: .click, focus: excluded, clickTarget: normal) == .record)
-        #expect(policy.decision(for: .click, focus: normal, clickTarget: nil) == .drop)
-    }
-
-    @Test func framesNeedAnAllowedFocus() {
-        #expect(policy.allowsFrame(focus: normal))
-        #expect(!policy.allowsFrame(focus: excluded))
-        #expect(!policy.allowsFrame(focus: incognito))
-        #expect(!policy.allowsFrame(focus: ownByBundle))
+    @Test func normalAppIsAllowed() {
+        #expect(policy.allowsFocusEvents(PrivacyTarget(appName: "Safari", windowTitle: "Apple")))
     }
 }
 
-@Suite struct PrivateWindowSignalTests {
+/// Screenpipe's `validate_click_preflight` and `validate_click_window_title`.
+@Suite struct ClickTests {
+    private let policy = PrivacyPolicy(ownPID: 4242)
+
+    @Test func normalWindowIsAllowed() {
+        #expect(policy.allowsClick(PrivacyTarget(appName: "Safari", pid: 10, windowTitle: "Apple")))
+    }
+
+    @Test func ownProcessIsDropped() {
+        #expect(!policy.allowsClick(PrivacyTarget(appName: "Neuroprod Observer", pid: 4242, windowTitle: "Menu")))
+    }
+
+    @Test func excludedAppIsDropped() {
+        #expect(!policy.allowsClick(PrivacyTarget(appName: "Bitwarden", pid: 11, windowTitle: "Vault")))
+    }
+
+    @Test(arguments: [nil, "", "   ", "\n"] as [String?])
+    func missingWindowTitleIsDropped(title: String?) {
+        #expect(!policy.allowsClick(PrivacyTarget(appName: "Safari", pid: 10, windowTitle: title)))
+    }
+
+    @Test func privateTitleIsDropped() {
+        #expect(!policy.allowsClick(PrivacyTarget(appName: "Google Chrome", pid: 12, windowTitle: "New Tab - Google Chrome (Incognito)")))
+    }
+
+    /// Clicks check the title only, as screenpipe does.
+    @Test func identifierAndBrowserAnswerAreNotChecked() {
+        #expect(policy.allowsClick(PrivacyTarget(appName: "Dia", pid: 13, windowTitle: "Docs", windowIdentifier: "bigIncognitoBrowserWindow-1")))
+        #expect(policy.allowsClick(PrivacyTarget(appName: "Google Chrome", pid: 12, windowTitle: "Docs", browserSaysPrivate: true)))
+    }
+}
+
+/// Screenpipe's tree-walk skips in `tree/macos.rs`.
+@Suite struct FrameTests {
     private let policy = PrivacyPolicy()
 
-    private func chrome(title: String = "Wikipedia", identifier: String? = nil, report: BrowserReport = .notAsked) -> PrivacyTarget {
-        PrivacyTarget(appName: "Google Chrome", bundleID: "com.google.Chrome", pid: 30, windowTitle: title,
-                      windowIdentifier: identifier, browserReport: report)
+    @Test func normalWindowIsAllowed() {
+        #expect(policy.allowsFrame(PrivacyTarget(appName: "Safari", windowTitle: "Apple", windowIdentifier: "AXStandardWindow")))
+    }
+
+    @Test func excludedAppBlocks() {
+        #expect(!policy.allowsFrame(PrivacyTarget(appName: "1Password", windowTitle: "Vault")))
     }
 
     @Test(arguments: ["bigIncognitoBrowserWindow-1", "PrivateWindow", "INCOGNITO", "x-private-y"])
-    func identifierMarksPrivate(identifier: String) {
-        #expect(policy.verdict(for: chrome(identifier: identifier)) == .privateWindow)
+    func privateIdentifierBlocks(identifier: String) {
+        #expect(!policy.allowsFrame(PrivacyTarget(appName: "Arc", windowTitle: "Docs", windowIdentifier: identifier)))
     }
 
-    @Test(arguments: ["bigBrowserWindow-1", "AXStandardWindow", "", "priv-ate"])
-    func ordinaryIdentifiers(identifier: String) {
-        #expect(policy.verdict(for: chrome(identifier: identifier)) == .allowed)
+    @Test(arguments: [nil, "bigBrowserWindow-1", "AXStandardWindow", "", "priv-ate"] as [String?])
+    func otherIdentifiersAreNotPrivate(identifier: String?) {
+        #expect(!PrivacyPolicy.isPrivateWindowIdentifier(identifier))
     }
 
-    @Test func browserReports() {
-        #expect(policy.verdict(for: chrome(report: .privateWindow)) == .privateWindow)
-        #expect(policy.verdict(for: chrome(report: .pending)) == .privateWindow)
-        #expect(policy.verdict(for: chrome(report: .normal)) == .allowed)
-        #expect(policy.verdict(for: chrome(report: .notAsked)) == .allowed)
+    @Test func browserAnswerBlocks() {
+        #expect(!policy.allowsFrame(PrivacyTarget(appName: "Google Chrome", windowTitle: "Docs", browserSaysPrivate: true)))
     }
 
-    /// The browser saying "normal" doesn't override the title check (screenpipe runs both).
-    @Test func titleStillCountsWhenBrowserSaysNormal() {
-        #expect(policy.verdict(for: chrome(title: "Neuer Tab (Inkognito)", report: .normal)) == .privateWindow)
-    }
-
-    /// Pending blocks clicks and frames only; typing goes on (screenpipe parity).
-    @Test func pendingBlocksClicksAndFramesOnly() {
-        let pending = chrome(report: .pending)
-        #expect(policy.decision(for: .click, focus: pending, clickTarget: pending) == .drop)
-        #expect(!policy.allowsFrame(focus: pending))
-        #expect(policy.decision(for: .text, focus: pending) == .record)
-    }
-
-    @Test func excludedExtensionPage() {
-        let popup = PrivacyTarget(appName: "Google Chrome", windowTitle: "New Login", extensionPageText: ["New Login", "Bitwarden"])
-        #expect(policy.verdict(for: popup) == .excludedApp)
-        #expect(policy.decision(for: .text, focus: popup) == .drop)
-        #expect(policy.decision(for: .appSwitch, focus: popup) == .appNameOnly)
-        let other = PrivacyTarget(appName: "Google Chrome", windowTitle: "Dark Reader", extensionPageText: ["Dark Reader", "Settings"])
-        #expect(policy.verdict(for: other) == .allowed)
-    }
-
-    /// Only extension pages are checked: a normal page mentioning 1Password is just a title.
-    @Test func normalPageMentioningAPasswordManager() {
-        #expect(policy.verdict(for: chrome(title: "1Password review - The Verge")) == .allowed)
-    }
-
-    @Test(arguments: [
-        ("chrome-extension://nngceckbapebfimnlniiiahkandclblb/popup/index.html", true),
-        ("moz-extension://1234/popup.html", true),
-        ("safari-web-extension://ABCD/popup.html", true),
-        ("extension://abc/popup.html", true),
-        ("CHROME-EXTENSION://abc", true),
-        ("https://bitwarden.com", false),
-        ("chrome://settings", false),
-        ("not a url", false),
-    ])
-    func extensionURLs(url: String, expected: Bool) {
-        #expect(PrivacyPolicy.isBrowserExtensionURL(url) == expected)
-    }
-
-    @Test func nilURLIsNotAnExtension() {
-        #expect(!PrivacyPolicy.isBrowserExtensionURL(nil))
-    }
-}
-
-@Suite struct ClipboardContentTests {
-    private let policy = PrivacyPolicy()
-    private let safari = PrivacyTarget(appName: "Safari", windowTitle: "Sign in")
-
-    @Test(arguments: [
-        (["public.utf8-plain-text"], true),
-        (["public.utf8-plain-text", "org.nspasteboard.ConcealedType"], false),
-        (["org.nspasteboard.TransientType", "public.utf8-plain-text"], false),
-        (["org.nspasteboard.AutoGeneratedType", "public.utf8-plain-text"], true),
-        ([], true),
-    ])
-    func pasteboardMarkers(types: [String], allowed: Bool) {
-        #expect(policy.clipboardContentAllowed(focus: safari, pasteboardTypes: types) == allowed)
-    }
-
-    @Test func pasteIntoPasswordFieldDropsContent() {
-        var focus = safari
-        focus.passwordFieldFocused = true
-        #expect(!policy.clipboardContentAllowed(focus: focus, pasteboardTypes: ["public.utf8-plain-text"]))
-        #expect(policy.decision(for: .clipboard, focus: focus) == .record)
+    @Test func privateTitleBlocks() {
+        #expect(!policy.allowsFrame(PrivacyTarget(appName: "Firefox", windowTitle: "Mozilla Firefox (Private Browsing)")))
     }
 }

@@ -32,7 +32,7 @@ Sources/
     Model/             UIEvent (+ row columns), Frame, CaptureTrigger, ElementContext, Modifiers, screenpipe text/JSON helpers
     Aggregation/       TextBuffer, ScrollBuffer, key/clipboard classification, MouseMoveThrottle, ClipboardGate
     Capture/           CaptureScheduler, ContentHash, TextQuality (thin-text rule)
-    Privacy/           PrivacyPolicy (excluded apps, private windows, password fields), BrowserPrivacy (browser query catalog, parser, cache), PIIRedactor
+    Privacy/           PrivacyPolicy (excluded apps, private windows, password fields), BrowserPrivacy (browser catalog, AppleScript parser, incognito-title cache), PIIRedactor
     Storage/           AppDatabase (GRDB, migrations), EventWriter, SnapshotStore
   ObserverMac/         system adapters
     InputTap           CGEventTap on a dedicated thread
@@ -43,7 +43,7 @@ Sources/
     TextRecognizer     Vision OCR
     ClipboardMonitor   NSPasteboard reads on Cmd+C/X/V and a 750 ms changeCount poll
     BrowserPrivacyProbe  Automation permission check + osascript incognito query for Chrome-based browsers
-    SystemState        lock/sleep/screensaver, Secure Input, permissions
+    SystemState        lock/sleep/screensaver, permissions
   NeuroprodObserver/   executable: AppDelegate, MenuBarController, Recorder (wiring)
 Tests/ObserverCoreTests/
 scripts/build-app.sh   build, assemble .app, sign
@@ -84,7 +84,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - Backspace (keycode 51) pops the last Unicode scalar, as screenpipe pops a Rust `char`. Return becomes `\n` and Tab becomes `\t`.
   - Other control characters and the function-key range (U+F700–U+F8FF) are ignored. Keypad Enter reports U+0003, so it is not text, as in screenpipe.
   - Keys pressed with Cmd or Ctrl are not text.
-  - `TextBuffer` is a port of screenpipe's `text_buffer.rs`: a burst splits when the app name or window title changes (screenpipe's comparison; pid and URL are not part of it) and flushes after 300 ms idle. Each flush emits a `text` event if typed-text recording is on, and always requests a `typing_pause` trigger. `discard()` drops a burst on pause, lock, or Secure Input; screenpipe has no equivalent, and our privacy spec needs it.
+  - `TextBuffer` is a port of screenpipe's `text_buffer.rs`: a burst splits when the app name or window title changes (screenpipe's comparison; pid and URL are not part of it) and flushes after 300 ms idle. Each flush emits a `text` event if typed-text recording is on, and always requests a `typing_pause` trigger. `discard()` drops a burst on pause or lock; screenpipe has no equivalent, and our privacy spec needs it.
 - **Key events (off by default, `captureKeystrokes`):** a key-down that is not added to text — a Cmd/Ctrl chord, or a key that produces no text — becomes a `key` event with `key_code` and `modifiers`, and requests `key_press`. This is screenpipe's key-down flow.
 - **Mouse move (off by default, `captureMouseMove`):** mouse-moved and dragged events become `move` events only when the pointer is at least 5 points from the last recorded position (seeded at (0, 0)). No trigger.
 - **Clipboard (on by default, `captureClipboard`, `captureClipboardContent`):**
@@ -102,7 +102,6 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - `text_length` is the UTF-8 byte length of `text_content` for every row that has one.
   - `element_bounds` (`{"x","y","width","height"}`) and `element_ancestors` are written with Foundation's `JSONEncoder` (sorted keys). They equal screenpipe's JSON as values, not byte for byte: keys are alphabetical and whole numbers are written as `10`, not `10.0`. Every JSON reader treats them the same, so we do not hand-write serde's format. **Deliberate difference:** bounds with a non-finite number are not stored; screenpipe writes `{"x":null,…}`, which its own reader cannot parse back.
   - `UIEvent.columns` in ObserverCore is the single place that maps an event to these columns.
-- **Secure Input:** `IsSecureEventInputEnabled()` is checked on every key-down. While it is on, the key is dropped and the buffer is discarded.
 - **Scroll:** `ScrollBuffer` is a port of screenpipe's `scroll.rs` (400 ms gap, 1 s maximum burst, split on target pid, app name, or window title). Ticks without movement are ignored. A tick whose target pid is not the focused app's is unattributed (no app name or window title), so a background-window scroll is never mislabeled. Sums are clamped to the 16-bit range at flush, as screenpipe stores them. Each flush emits `scroll` and requests `scroll_stop`.
 - **Focus:**
   - `NSWorkspace.didActivateApplicationNotification` emits `app_switch` and re-attaches an `AXObserver` to the new frontmost pid.
@@ -212,7 +211,7 @@ The `visual_change` trigger (screen changes with no input) is left out of v1. Th
 - Key/clipboard classification, `MouseMoveThrottle`, `ClipboardGate`.
 - `PIIRedactor`: screenpipe's pattern cases.
 - `CaptureScheduler`: debounce, the typing floor and its deferral, hard-checkpoint bypass, dedup, the 30 s forced write.
-- `PrivacyPolicy`: excluded-app substring matching, private titles in several languages, password-field detection; `BrowserWindowModeCache` and the AppleScript output parser.
+- `PrivacyPolicy`: excluded-app substring matching, private titles in several languages, password-field detection; `BrowserIncognitoCache` and the AppleScript output parser.
 - The thin-text rule and FNV hash vectors.
 - `AppDatabase`: migrations on a temp file, FTS insert/update/delete triggers, batch flush, the token→`frame_id` link, and snapshot cleanup when an insert fails.
 
@@ -224,7 +223,7 @@ The `ObserverMac` adapters are checked manually against the spec scenarios using
 - **[Screen Recording grant may only take effect after relaunch]** → the menu shows "Relaunch to apply" when the grant is detected but capture still fails.
 - **[A one-shot screenshot per capture costs more than a stream]** → it is bounded by the 200 ms debounce and dedup. It can move to a persistent `SCStream` behind the same interface.
 - **[An AX call hangs in an unresponsive app]** → messaging timeouts, the 250 ms walk budget, and a single ax queue, so at worst one capture is late. Click requests older than 2 s are dropped.
-- **[Typed text and clipboard content are sensitive]** → both are on by default, as in screenpipe. Excluded apps, password fields and Secure Input always block typed text, and excluded apps block clipboard events; private windows block clicks and frames but not input (screenpipe parity, see the `capture-privacy` spec). Concealed pasteboard content is never stored. Both pass through `PIIRedactor` before storage. Pausing clears the buffers, and the typed-text toggle sits at the top level of the menu.
+- **[Typed text and clipboard content are sensitive]** → both are on by default, as in screenpipe. Excluded apps block all events, and macOS Secure Input keeps keystrokes from the event tap; private windows block clicks and frames but not input (screenpipe parity, see the `capture-privacy` spec). Both pass through `PIIRedactor` before storage. Pausing clears the buffers, and the typed-text toggle sits at the top level of the menu.
 - **[The event tap is disabled by the system under load]** → re-enable on `tapDisabledBy*`, and log when it happens.
 - **[No `visual_change` trigger]** → a video or auto-updating page between inputs is captured only every 30 s. This is an accepted v1 limitation.
 - **[Unbounded disk growth]** → there is no retention in v1. "Open Data Folder" makes the size visible. Retention is a follow-up change.

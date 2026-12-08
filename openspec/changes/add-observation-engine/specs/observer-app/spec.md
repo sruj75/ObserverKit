@@ -30,6 +30,8 @@ The menu SHALL show the status of Accessibility, Input Monitoring, and Screen Re
 ### Requirement: Browser private-window check permission
 The menu SHALL show a "Private-window check for Chrome-based browsers" row that reports whether Automation permission is granted for the running Chrome-based browsers, with an action that requests it. The app SHALL NOT request Automation permission from anywhere else.
 
+Screenpipe parity: like screenpipe's `enhanced_incognito_detection`, the browser query is off until the user opts in.
+
 #### Scenario: Allowing the check
 - **WHEN** the user chooses the row's action while Chrome is running
 - **THEN** macOS asks whether Neuroprod Observer may control Google Chrome, and after the user allows it the row shows it as granted
