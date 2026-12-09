@@ -127,8 +127,8 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 
 ### 4. Capture scheduling as a pure state machine
 
-`CaptureScheduler` holds `lastCaptureAt`, `lastTypingCaptureAt`, `lastStoredAt`, `lastContentHash` and an optional deferred trigger. It exposes two functions:
-- `decide(trigger, now) -> .capture | .defer(until:) | .drop`. This applies the 200 ms debounce, the 1.5 s floor shared by the soft checkpoints (`typing_pause`, `key_press`, `clipboard`), and the hard-checkpoint bypass.
+`CaptureScheduler` holds `lastCaptureAt`, `lastStoredAt`, `lastContentHash` and an optional deferred trigger. It exposes two functions:
+- `decide(trigger, now) -> .capture | .deferred(until:) | .debounced`. This applies the 200 ms debounce, the 1.5 s floor for the soft checkpoints (`typing_pause`, `key_press`, `clipboard`) counted from the last capture of any kind, and the checkpoint bypass.
 - `shouldStore(hash, trigger, now) -> Bool`. This applies dedup, the hard-checkpoint bypass, and the 30 s forced write.
 
 `CaptureEngine` runs one loop. It pulls triggers from an `AsyncStream`, merges a burst the way screenpipe's `reduce_drained_triggers` does (the last checkpoint wins, and tokens are unioned), and also wakes for deferred triggers and the 30 s idle timer.
@@ -153,10 +153,10 @@ The `visual_change` trigger (screen changes with no input) is left out of v1. Th
   - It skips the roles screenpipe skips: scroll bars, images, splitters, menus, toolbars, progress and busy indicators, and `AXSecureTextField`.
   - Text is taken from the value of static text, text fields and text areas, and from the title of headings, links, buttons and cells.
   - Lines are joined with `\n`, with consecutive duplicates removed.
-  - For each piece of text it records whether it came from a control role (button, menu item, tab, toolbar item). That feeds the thin-text rule.
+  - For each piece of text it records the role it came from. That feeds the thin-text rule.
 - **`ContentHash`:** FNV-1a 64-bit over the UTF-8 text, stored as `Int64`. Swift's `Hasher` is seeded per process, so it can't be used for a persistent hash.
-- **Thin-text rule:** text is thin if it is under 100 characters, or if under 30% of its characters come from non-control roles. That is screenpipe's `a11y_content_is_thin` without its canvas-app list.
-- **OCR:** when text is thin, the screenshot is cropped to the focused window and run through `VNRecognizeTextRequest` (accurate, with language correction) on a utility queue. `text_source` is `ocr` when the AX text was empty and `hybrid` otherwise, with `full_text` set to AX text + `\n` + OCR text.
+- **Thin-text rule:** screenpipe's `a11y_content_is_thin`. Text is thin if the window title or URL matches its canvas-app lists, if it is under 100 UTF-8 bytes, or if under 30% of its bytes come from roles outside its chrome-role list.
+- **OCR:** when the AX text is empty or thin, the screenshot is cropped to the focused window and run through `VNRecognizeTextRequest` (accurate, with language correction) on a utility queue. `text_source` is `ocr` when the AX text was empty and `hybrid` otherwise, with `full_text` set to AX text + `\n` + OCR text.
 - **No screenshot:** if Screen Recording is missing, no screenshot is taken and `text_source` is `accessibility` (or null if there is no text).
 
 ### 7. Storage with GRDB
@@ -210,7 +210,7 @@ The `visual_change` trigger (screen changes with no input) is left out of v1. Th
 - Row semantics against screenpipe: byte truncation (`truncate` vectors), `text_length`, `app_pid`, bounds and ancestors JSON, clipboard op in `modifiers`.
 - Key/clipboard classification, `MouseMoveThrottle`, `ClipboardGate`.
 - `PIIRedactor`: screenpipe's pattern cases.
-- `CaptureScheduler`: debounce, the typing floor and its deferral, hard-checkpoint bypass, dedup, the 30 s forced write.
+- `CaptureScheduler`: debounce, the soft-checkpoint floor and its deferral, hard-checkpoint bypass, dedup, the 30 s forced write.
 - `PrivacyPolicy`: excluded-app substring matching, private titles in several languages, password-field detection; `BrowserIncognitoCache` and the AppleScript output parser.
 - The thin-text rule and FNV hash vectors.
 - `AppDatabase`: migrations on a temp file, FTS insert/update/delete triggers, batch flush, the token→`frame_id` link, and snapshot cleanup when an insert fails.

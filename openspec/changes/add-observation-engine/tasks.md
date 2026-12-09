@@ -24,9 +24,9 @@
 
 ## 4. Capture decisions (ObserverCore)
 
-- [ ] 4.1 Add `CaptureTrigger` with screenpipe's `capture_trigger` names (including `key_press` and `clipboard`) and hard/soft classification; verify a test asserts the exact string for each case
-- [ ] 4.2 Implement `CaptureScheduler.decide` (200 ms debounce, 1.5 s soft-checkpoint floor for `typing_pause`/`key_press`/`clipboard` with deferral — confirm against screenpipe's `event_driven_capture.rs` — hard-checkpoint bypass) and `shouldStore` (hash dedup, hard-checkpoint bypass, 30 s forced store), plus trigger-burst merging (last checkpoint wins, tokens unioned); verify tests for every frame-capture spec scenario on rate limits and dedup using a fake clock
-- [ ] 4.3 Implement `ContentHash` (FNV-1a 64 → Int64) and `TextQuality.isThin` (<100 chars or <30% non-control chars); verify tests with known FNV vectors and thin/rich samples
+- [x] 4.1 Add `CaptureTrigger` with screenpipe's `capture_trigger` names (including `key_press` and `clipboard`) and hard/soft classification; verify a test asserts the exact string for each case
+- [x] 4.2 Implement `CaptureScheduler.decide` (200 ms debounce; 1.5 s soft-checkpoint floor for `typing_pause`/`key_press`/`clipboard` counted from the last capture of any kind, with deferral (latest kind kept; any capture before it takes over its tokens), as screenpipe's `event_driven_capture.rs`; checkpoint bypass), the idle due time from the last capture attempt, and `shouldStore` (hash dedup, hard-checkpoint bypass, 30 s forced store, empty text or zero hash never deduped, focus triggers clear the hash), plus trigger-burst merging (latest checkpoint wins, tokens kept in order); verify tests for every frame-capture spec scenario on rate limits and dedup using a fake clock
+- [x] 4.3 Implement `ContentHash` (FNV-1a 64 → Int64) and `TextQuality.isThin` (screenpipe's `a11y_content_is_thin`: canvas title/URL lists, <100 UTF-8 bytes, or <30% of bytes from non-chrome roles); verify tests with known FNV vectors and ported screenpipe thin cases
 
 ## 5. Storage (ObserverCore)
 
