@@ -1,8 +1,6 @@
 import Foundation
 
 /// Why a frame was captured: `frames.capture_trigger`, named as screenpipe's `CaptureTrigger::as_str`.
-///
-/// Screenpipe's `visual_change` (pixel-diff probe) is not part of v1.
 public enum CaptureTrigger: String, Sendable, CaseIterable {
     case appSwitch = "app_switch"
     case windowFocus = "window_focus"
@@ -11,6 +9,8 @@ public enum CaptureTrigger: String, Sendable, CaseIterable {
     case scrollStop = "scroll_stop"
     case keyPress = "key_press"
     case clipboard
+    /// The screen changed without input (see `VisualChangeProbe`). Like `click`, it is no checkpoint.
+    case visualChange = "visual_change"
     case idle
     case manual
 
@@ -19,7 +19,7 @@ public enum CaptureTrigger: String, Sendable, CaseIterable {
     public var isHardCheckpoint: Bool {
         switch self {
         case .appSwitch, .windowFocus, .scrollStop, .idle, .manual: true
-        case .click, .typingPause, .keyPress, .clipboard: false
+        case .click, .typingPause, .keyPress, .clipboard, .visualChange: false
         }
     }
 
@@ -28,7 +28,7 @@ public enum CaptureTrigger: String, Sendable, CaseIterable {
     public var isSoftCheckpoint: Bool {
         switch self {
         case .typingPause, .keyPress, .clipboard: true
-        case .appSwitch, .windowFocus, .click, .scrollStop, .idle, .manual: false
+        case .appSwitch, .windowFocus, .click, .scrollStop, .visualChange, .idle, .manual: false
         }
     }
 

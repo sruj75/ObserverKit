@@ -124,6 +124,29 @@ import Testing
         #expect(scheduler.idleDueAt == at(90_000))
     }
 
+    // MARK: Visual change
+
+    @Test func canCaptureFollowsTheDebounce() {
+        let scheduler = scheduler(lastCaptureMs: 1000)
+        #expect(!scheduler.canCapture(now: at(1199)))
+        #expect(scheduler.canCapture(now: at(1200)))
+    }
+
+    @Test func visualChangeIsDebouncedLikeAClick() {
+        var scheduler = scheduler(lastCaptureMs: 1000)
+        #expect(scheduler.decide(TriggerRequest(.visualChange), now: at(1100)) == .debounced(tokens: []))
+        #expect(scheduler.decide(TriggerRequest(.visualChange), now: at(1200)) == .capture(TriggerRequest(.visualChange)))
+    }
+
+    /// Screenpipe parity: outside meetings, a video with unchanged window text is deduped.
+    @Test func visualChangeWithUnchangedTextIsNotStored() {
+        var scheduler = scheduler()
+        scheduler.recordStored(hash: 42, now: at(1000))
+        #expect(!scheduler.shouldStore(hash: 42, trigger: .visualChange, now: at(4000)))
+        #expect(scheduler.shouldStore(hash: nil, trigger: .visualChange, now: at(4000)))
+        #expect(scheduler.shouldStore(hash: 42, trigger: .visualChange, now: at(31_000)))
+    }
+
     // MARK: Dedup
 
     @Test func clickWithUnchangedTextIsNotStored() {

@@ -8,7 +8,8 @@ import Foundation
 /// 1. `decide` each merged request (see `TriggerRequest.merge`). On `.debounced`, link the tokens to
 ///    the last stored frame.
 /// 2. Keep timers armed for `deferredDueAt` (call `promoteDeferred(now:)`) and `idleDueAt` (request
-///    `.idle`); both move when `markCaptured` runs, so re-read them after it.
+///    `.idle`); both move when `markCaptured` runs, so re-read them after it. Poll `VisualChangeProbe`
+///    with `canCapture(now:)` for `.visualChange`.
 /// 3. After every capture attempt (stored, deduped, failed or discarded), call `markCaptured(now:)`.
 /// 4. Before writing a frame, ask `shouldStore`; after writing it, call `recordStored`.
 public struct CaptureScheduler: Sendable {
@@ -21,6 +22,9 @@ public struct CaptureScheduler: Sendable {
     public static let idleCaptureInterval: Duration = .seconds(30)
     /// Time after the last stored frame when dedup stops applying (screenpipe's 30 s `last_db_write` floor).
     public static let dedupWindow: Duration = .seconds(30)
+    /// Wait before reading pixels when the focused app changed since the last screenshot, so the
+    /// stream has delivered the new app's frame (screenpipe's macOS `CONTEXT_CAPTURE_SETTLE`).
+    public static let contextCaptureSettle: Duration = .milliseconds(750)
 
     public enum Decision: Sendable, Equatable {
         /// Capture now. Tokens of a deferred soft checkpoint are merged in.
@@ -51,6 +55,11 @@ public struct CaptureScheduler: Sendable {
     /// When an idle capture is due.
     public var idleDueAt: ContinuousClock.Instant { lastCaptureAt + Self.idleCaptureInterval }
 
+    /// Whether the 200 ms debounce has passed (screenpipe's `can_capture`). Gates the visual probe.
+    public func canCapture(now: ContinuousClock.Instant) -> Bool {
+        now - lastCaptureAt >= Self.minCaptureInterval
+    }
+
     public mutating func decide(_ request: TriggerRequest, now: ContinuousClock.Instant) -> Decision {
         // The first frame of a new app or window is never deduped against a stale hash.
         if request.trigger == .appSwitch || request.trigger == .windowFocus {
@@ -63,7 +72,7 @@ public struct CaptureScheduler: Sendable {
             return .deferred(until: lastCaptureAt + Self.checkpointMinInterval)
         }
 
-        guard now - lastCaptureAt >= Self.minCaptureInterval || request.trigger.isCheckpoint else {
+        guard canCapture(now: now) || request.trigger.isCheckpoint else {
             return .debounced(tokens: request.tokens)
         }
         // This capture shows the current screen, so it is the checkpoint a held trigger was waiting for.

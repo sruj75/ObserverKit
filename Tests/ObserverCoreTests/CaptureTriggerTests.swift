@@ -13,6 +13,7 @@ import Testing
             .scrollStop: "scroll_stop",
             .keyPress: "key_press",
             .clipboard: "clipboard",
+            .visualChange: "visual_change",
             .idle: "idle",
             .manual: "manual",
         ]
@@ -29,6 +30,7 @@ import Testing
         #expect(Set(hard) == [.appSwitch, .windowFocus, .scrollStop, .idle, .manual])
         #expect(Set(soft) == [.typingPause, .keyPress, .clipboard])
         #expect(!CaptureTrigger.click.isCheckpoint)
+        #expect(!CaptureTrigger.visualChange.isCheckpoint)
         #expect(CaptureTrigger.allCases.filter(\.isCheckpoint).count == 8)
     }
 
@@ -73,6 +75,14 @@ import Testing
             TriggerRequest(.click, tokens: [ids[1]]),
         ])
         #expect(merged == TriggerRequest(.click, tokens: [ids[0], ids[1]]))
+    }
+
+    @Test func checkpointSurvivesTrailingVisualChange() {
+        let merged = TriggerRequest.merge([
+            TriggerRequest(.windowFocus, tokens: [ids[0]]),
+            TriggerRequest(.visualChange),
+        ])
+        #expect(merged == TriggerRequest(.windowFocus, tokens: [ids[0]]))
     }
 
     @Test func emptyBatchIsNil() {

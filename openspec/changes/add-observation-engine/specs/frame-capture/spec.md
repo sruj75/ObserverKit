@@ -7,9 +7,9 @@ Captures what was on screen at meaningful moments — the focused window's text 
 ## ADDED Requirements
 
 ### Requirement: Capture triggers
-The system SHALL capture frames in response to these triggers, recording the trigger name in `capture_trigger`: `app_switch`, `window_focus`, `click`, `typing_pause`, `scroll_stop`, `key_press`, `clipboard`, `idle`, `manual`. A `key` event requests `key_press` and a `clipboard` event requests `clipboard`; `move` events request no capture.
+The system SHALL capture frames in response to these triggers, recording the trigger name in `capture_trigger`: `app_switch`, `window_focus`, `click`, `typing_pause`, `scroll_stop`, `key_press`, `clipboard`, `visual_change`, `idle`, `manual`. A `key` event requests `key_press` and a `clipboard` event requests `clipboard`; `move` events request no capture.
 
-Screenpipe parity: names as `CaptureTrigger::as_str` in `event_driven_capture.rs`; its `visual_change` trigger is not part of v1.
+Screenpipe parity: names as `CaptureTrigger::as_str` in `event_driven_capture.rs`.
 
 #### Scenario: App switch produces a frame
 - **WHEN** the user switches from Safari to Mail
@@ -28,7 +28,7 @@ Screenpipe parity: names as `CaptureTrigger::as_str` in `event_driven_capture.rs
 - **THEN** a frame capture is requested with trigger "clipboard"
 
 ### Requirement: Trigger merging
-Triggers that arrive together SHALL be merged into one request that takes the latest checkpoint trigger (any trigger except `click`), or the latest trigger when none is a checkpoint, and links every event that requested any of them.
+Triggers that arrive together SHALL be merged into one request that takes the latest checkpoint trigger (any trigger except `click` and `visual_change`), or the latest trigger when none is a checkpoint, and links every event that requested any of them.
 
 Screenpipe parity: as `reduce_drained_triggers` in `event_driven_capture.rs`.
 
@@ -44,6 +44,54 @@ Screenpipe parity: as `needs_idle_capture`, with `mark_captured` after every att
 #### Scenario: Reading without input
 - **WHEN** the user reads a document for 65 seconds without any input
 - **THEN** at least two frames with trigger "idle" are requested in that period
+
+### Requirement: Visual change check
+While recording, the system SHALL check for a screen change without input every 3 seconds, only when no other trigger is pending, the 200 ms debounce has passed, and no key has gone down for 6 seconds. A check compares the stream's latest frame with the reference frame and counts even when no frame is available.
+
+Screenpipe parity: `should_run_visual_check` and `quiet_activity_window_ms` (default 3 s); the frame as `cached_monitor_preview`.
+
+#### Scenario: Typing suppresses the check
+- **WHEN** the user has typed within the last 6 seconds
+- **THEN** no visual check runs
+
+#### Scenario: Reading without input
+- **WHEN** the user reads without input for 10 seconds
+- **THEN** a visual check runs about every 3 seconds
+
+### Requirement: Visual change trigger
+A visual check whose difference is above 0.05 SHALL request a capture with trigger `visual_change`. It is neither a hard nor a soft checkpoint: it is debounced and dedup-eligible like `click`, so a video whose window text does not change is stored at most every 30 seconds, and a window without Accessibility text is stored on each change.
+
+Screenpipe parity: `visual_change_threshold` (0.05) and `dedup_applies` outside meetings.
+
+#### Scenario: Chat message while reading
+- **WHEN** the user reads without input and a new message appears in the focused chat window
+- **THEN** a capture with trigger "visual_change" is requested within about 3 seconds
+
+#### Scenario: Static screen
+- **WHEN** nothing on the screen changes between checks
+- **THEN** no `visual_change` capture is requested
+
+### Requirement: Frame difference
+The difference between two frames SHALL be computed on thumbnails downscaled by 4 with nearest sampling: 0 when the sampled colors hash equal, 1 when there is no reference or the thumbnail size changed, and otherwise the Hellinger distance between the 256-bin grayscale histograms (luma `(2126 r + 7152 g + 722 b) / 10000`, truncated).
+
+Screenpipe parity: `FrameComparer::max_performance()`, `image_compare` `Metric::Hellinger`, `rgb_to_luma`; FNV-1a color hash (equality only).
+
+#### Scenario: Identical frame
+- **WHEN** the same frame is compared twice
+- **THEN** the first comparison returns 1 and the second returns 0
+
+#### Scenario: Large change
+- **WHEN** a black frame is followed by a white frame
+- **THEN** the difference is above 0.5
+
+### Requirement: Comparison reference
+Each compared frame SHALL become the reference, except one whose colors hash equal to it. The frame of every capture SHALL also become the reference. The reference SHALL be cleared when the captured display changes.
+
+Screenpipe parity: `FrameComparer::compare` and `capture_can_seed_visual_comparer`.
+
+#### Scenario: Captured frame is the reference
+- **WHEN** a click captures a frame and the screen then stays the same
+- **THEN** the next visual check finds no change
 
 ### Requirement: Capture rate limits
 Captures SHALL be at least 200 ms apart. Hard checkpoints (`app_switch`, `window_focus`, `scroll_stop`, `idle`, `manual`) and soft checkpoints past their floor SHALL bypass this debounce. A `click` inside the debounce SHALL NOT be captured; its events are linked to the last stored frame.
@@ -88,6 +136,46 @@ Screenpipe parity: chosen as `paired_capture`; the hash function differs, since 
 #### Scenario: Same text, same hash
 - **WHEN** two frames have identical Accessibility text
 - **THEN** their `content_hash` values are equal
+
+### Requirement: Screenshot stream
+Screenshots SHALL come from a persistent ScreenCaptureKit stream of the display containing the focused window, at 2 frames per second without the cursor, keeping only the latest complete frame. The stream SHALL exclude the observer and every running excluded app at the source.
+
+Screenpipe parity: `screenshot_privacy/stream.rs` (2 fps). It masks excluded windows on the GPU; we filter apps at the source, as its `sck-rs` stream does.
+
+#### Scenario: Excluded app visible but not focused
+- **WHEN** 1Password is open beside the focused Notes window and a frame is captured
+- **THEN** the screenshot does not show 1Password's window
+
+### Requirement: Fresh frames
+`app_switch`, `window_focus`, `click` and `visual_change` captures SHALL use the frame current at the first stream callback after the request; others SHALL use the latest frame. With no frame 3 s after the stream starts, the capture SHALL fail and count as an attempt.
+
+Screenpipe parity: its `sck-rs` path's `capture_needs_fresh_pixels` (its macOS 14+ path validates a window scene instead).
+
+#### Scenario: Leaving a private window
+- **WHEN** the user switches from an incognito Chrome window to a normal Chrome window
+- **THEN** the `window_focus` frame's screenshot shows the normal window, not the incognito one
+
+### Requirement: Settle after an app change
+When the focused app changed since the last screenshot, a capture SHALL wait 750 ms before reading the frame.
+
+Screenpipe parity: `CONTEXT_CAPTURE_SETTLE` and its `context_changed` check on macOS.
+
+#### Scenario: App switch
+- **WHEN** the user switches from Safari to Mail
+- **THEN** the "app_switch" frame is read 750 ms later and shows Mail
+
+### Requirement: Stream lifecycle
+The stream SHALL be recreated, never updated in place, when the excluded set or the focused display changes. It SHALL be released on pause, screen lock, and when focus leaves its display, and rebuilt after unlock, wake, or display reconfiguration. If its callback count stays flat across captures for 4 seconds, it SHALL be rebuilt, at most once every 30 seconds.
+
+Screenpipe parity: `should_release_on_pause_entry`, `release_screenshot_stream`, `stream_invalidation`, `StreamLivenessWatch`.
+
+#### Scenario: Frozen stream
+- **WHEN** the stream stops calling back for more than 4 seconds while captures continue
+- **THEN** the stream is rebuilt and later captures get new frames
+
+#### Scenario: Pause releases the stream
+- **WHEN** the user pauses recording
+- **THEN** the stream is stopped until recording resumes
 
 ### Requirement: Focused display only
 Each capture SHALL screenshot only the display containing the focused window (falling back to the display under the pointer), storing that display's identifier in `device_name` and `focused` = true.
