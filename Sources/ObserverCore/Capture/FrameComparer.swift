@@ -36,14 +36,15 @@ public struct FrameComparer: Sendable {
     /// Screenpipe's `max_performance().downscale_factor`.
     public static let downscaleFactor = 4
 
-    private struct Reference: Sendable {
+    /// A frame reduced to what comparison needs.
+    struct Thumbnail {
         var width: Int
         var height: Int
         var colorHash: UInt64
         var histogram: [Double]
     }
 
-    private var reference: Reference?
+    private var reference: Thumbnail?
 
     public init() {}
 
@@ -68,7 +69,7 @@ public struct FrameComparer: Sendable {
         reference = nil
     }
 
-    private static func thumbnail(of frame: BGRAFrame) -> Reference {
+    static func thumbnail(of frame: BGRAFrame) -> Thumbnail {
         let width = max(frame.width / downscaleFactor, 1)
         let height = max(frame.height / downscaleFactor, 1)
         var hash = FNV1a()
@@ -85,7 +86,7 @@ public struct FrameComparer: Sendable {
                 histogram[luma] += 1
             }
         }
-        return Reference(width: width, height: height, colorHash: hash.value, histogram: histogram)
+        return Thumbnail(width: width, height: height, colorHash: hash.value, histogram: histogram)
     }
 
     /// `image_compare`'s `hellinger`: `sqrt(1 - Σ sqrt(h1·h2) / sqrt(Σh1 · Σh2))`, or nil when either

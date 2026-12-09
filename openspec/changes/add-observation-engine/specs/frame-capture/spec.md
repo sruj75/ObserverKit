@@ -36,6 +36,19 @@ Screenpipe parity: as `reduce_drained_triggers` in `event_driven_capture.rs`.
 - **WHEN** a `clipboard` trigger and a `click` trigger arrive together
 - **THEN** one capture with trigger "clipboard" is requested and both events are linked to its frame
 
+### Requirement: Capture loop
+The capture loop SHALL buffer requested triggers, keeping the newest 4096, and on each pass sleep 250 ms when none is buffered, then drain and merge everything buffered. A pass that drains nothing SHALL check, in order, for an idle capture, a held soft checkpoint past its floor, and a visual check.
+
+Screenpipe parity: `event_driven_capture_loop` (`poll_interval` 250 ms, sleep-then-drain instead of awaiting the channel), `TRIGGER_CHANNEL_BUFFER`, `poll_activity`, `pending_checkpoint`.
+
+#### Scenario: Click while idle
+- **WHEN** the user clicks after a quiet period
+- **THEN** its capture starts within about 250 ms
+
+#### Scenario: Idle with a held checkpoint
+- **WHEN** an idle capture is due while a copy's checkpoint is held
+- **THEN** one "idle" capture runs and the copy's event is linked to its frame
+
 ### Requirement: Idle fallback
 When no capture has been attempted for 30 seconds while recording, the system SHALL request a capture with trigger `idle`. Every attempt counts, including one skipped by dedup and one that failed.
 
@@ -46,9 +59,9 @@ Screenpipe parity: as `needs_idle_capture`, with `mark_captured` after every att
 - **THEN** at least two frames with trigger "idle" are requested in that period
 
 ### Requirement: Visual change check
-While recording, the system SHALL check for a screen change without input every 3 seconds, only when no other trigger is pending, the 200 ms debounce has passed, and no key has gone down for 6 seconds. A check compares the stream's latest frame with the reference frame and counts even when no frame is available.
+While recording, the system SHALL check for a screen change without input every 3 seconds, only when no other trigger is pending, the 200 ms debounce has passed, and no key has gone down for 6 seconds. A check compares the stream's latest frame with the reference frame.
 
-Screenpipe parity: `should_run_visual_check` and `quiet_activity_window_ms` (default 3 s); the frame as `cached_monitor_preview`.
+Screenpipe parity: `should_run_visual_check`, `visual_check_interval_ms` (3 s), `quiet_activity_window_ms` (twice the interval), `cached_monitor_preview`.
 
 #### Scenario: Typing suppresses the check
 - **WHEN** the user has typed within the last 6 seconds
@@ -57,6 +70,19 @@ Screenpipe parity: `should_run_visual_check` and `quiet_activity_window_ms` (def
 #### Scenario: Reading without input
 - **WHEN** the user reads without input for 10 seconds
 - **THEN** a visual check runs about every 3 seconds
+
+### Requirement: Visual check frame
+A visual check SHALL use the stream's latest frame, or a one-off screenshot when the stream has no frame, as a capture that does not need fresh pixels does. If getting the frame fails or takes over 10 seconds, the check SHALL find no change and still count.
+
+Screenpipe parity: `cached_monitor_preview`, falling back to `capture_monitor_image`, within `VISUAL_PROBE_TIMEOUT` (10 s).
+
+#### Scenario: Stream not running yet
+- **WHEN** a check is due before the stream has delivered a frame
+- **THEN** the check compares a one-off screenshot
+
+#### Scenario: Unresponsive ScreenCaptureKit
+- **WHEN** getting the frame takes longer than 10 seconds
+- **THEN** no `visual_change` is requested and the next check is 3 seconds later
 
 ### Requirement: Visual change trigger
 A visual check whose difference is above 0.05 SHALL request a capture with trigger `visual_change`. It is neither a hard nor a soft checkpoint: it is debounced and dedup-eligible like `click`, so a video whose window text does not change is stored at most every 30 seconds, and a window without Accessibility text is stored on each change.
@@ -146,14 +172,32 @@ Screenpipe parity: `screenshot_privacy/stream.rs` (2 fps). It masks excluded win
 - **WHEN** 1Password is open beside the focused Notes window and a frame is captured
 - **THEN** the screenshot does not show 1Password's window
 
-### Requirement: Fresh frames
-`app_switch`, `window_focus`, `click` and `visual_change` captures SHALL use the frame current at the first stream callback after the request; others SHALL use the latest frame. With no frame 3 s after the stream starts, the capture SHALL fail and count as an attempt.
+### Requirement: Capture resolution
+Screens SHALL be captured at the display's native pixel size (its size in points times its pixel scale), including the menu bar on macOS 14.2 and later. OCR and frame comparison SHALL read the native-size image; only the stored JPEG is scaled to 1920 pixels wide.
 
-Screenpipe parity: its `sck-rs` path's `capture_needs_fresh_pixels` (its macOS 14+ path validates a window scene instead).
+Screenpipe parity: `capture_max_width` 0 (native) and `max_snapshot_width` 1920; `point_pixel_scale` and `set_include_menu_bar` in `screenshot_privacy/macos.rs`.
+
+#### Scenario: Retina display
+- **WHEN** a frame is captured on a 1512×982-point display with scale 2
+- **THEN** OCR reads a 3024×1964 image and the stored JPEG is 1920 pixels wide
+
+### Requirement: Fresh frames
+`app_switch`, `window_focus`, `click` and `visual_change` captures, and any capture after the focused app changed, SHALL take a one-off screenshot with the stream's content filter, so the pixels are current.
+
+Screenpipe parity: `sck-rs` (whose exclusion filter is ours): `capture_needs_fresh_pixels` → `capture_image_fresh_scaled_excluding` (`ScreenshotManager`).
 
 #### Scenario: Leaving a private window
 - **WHEN** the user switches from an incognito Chrome window to a normal Chrome window
 - **THEN** the `window_focus` frame's screenshot shows the normal window, not the incognito one
+
+### Requirement: Stream frames
+Other captures SHALL use the stream's latest frame, or a one-off screenshot when the stream fails or has no frame within 3 seconds.
+
+Screenpipe parity: `sck-rs` `capture_monitor_async` (stream, then one-off fallback) and `wait_for_frame` (3 s).
+
+#### Scenario: Typing pause
+- **WHEN** a "typing_pause" capture runs while the stream is delivering
+- **THEN** it uses the stream's latest frame without a new screenshot
 
 ### Requirement: Settle after an app change
 When the focused app changed since the last screenshot, a capture SHALL wait 750 ms before reading the frame.

@@ -111,17 +111,45 @@ import Testing
 
     // MARK: Idle
 
+    /// The spec scenario, run as screenpipe's loop: a pass every 250 ms with nothing drained.
     @Test func readingWithoutInputGivesIdleCaptures() {
         var scheduler = CaptureScheduler(now: at(0))
         var idles = 0
-        for ms in stride(from: 0, through: 65_000, by: 250) where at(ms) >= scheduler.idleDueAt {
-            if case .capture = scheduler.decide(TriggerRequest(.idle), now: at(ms)) {
+        for ms in stride(from: 0, through: 65_000, by: 250) {
+            guard let request = scheduler.pollActivity(now: at(ms)) else { continue }
+            if case .capture = scheduler.decide(request, now: at(ms)) {
                 idles += 1
                 scheduler.markCaptured(now: at(ms))
             }
         }
-        #expect(idles >= 2)
-        #expect(scheduler.idleDueAt == at(90_000))
+        #expect(idles == 2)
+        #expect(!scheduler.needsIdleCapture(now: at(89_999)))
+        #expect(scheduler.needsIdleCapture(now: at(90_000)))
+    }
+
+    // MARK: Poll activity (a pass with nothing drained)
+
+    @Test func nothingDueGivesNothing() {
+        var scheduler = scheduler(lastCaptureMs: 1000)
+        #expect(scheduler.pollActivity(now: at(2000)) == nil)
+    }
+
+    @Test func heldCheckpointIsReleasedAfterItsFloor() {
+        var scheduler = scheduler(lastCaptureMs: 1000)
+        let held = UUID()
+        _ = scheduler.decide(TriggerRequest(.typingPause, tokens: [held]), now: at(1100))
+        #expect(scheduler.pollActivity(now: at(2499)) == nil)
+        #expect(scheduler.pollActivity(now: at(2500)) == TriggerRequest(.typingPause, tokens: [held]))
+    }
+
+    /// Screenpipe checks idle before the pending checkpoint; the held tokens join the idle capture.
+    @Test func idleComesBeforeTheHeldCheckpoint() {
+        var scheduler = scheduler(lastCaptureMs: 0)
+        let held = UUID()
+        _ = scheduler.decide(TriggerRequest(.clipboard, tokens: [held]), now: at(100))
+        let request = scheduler.pollActivity(now: at(30_000))
+        #expect(request == TriggerRequest(.idle))
+        #expect(scheduler.decide(request!, now: at(30_000)) == .capture(TriggerRequest(.idle, tokens: [held])))
     }
 
     // MARK: Visual change

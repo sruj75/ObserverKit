@@ -2,59 +2,6 @@ import Foundation
 import Testing
 @testable import ObserverCore
 
-/// An owned BGRA test image, lent to the comparer as a `BGRAFrame`.
-struct TestImage {
-    let width: Int
-    let height: Int
-    var bytes: [UInt8]
-
-    init(_ width: Int, _ height: Int, pixel: (Int, Int) -> (UInt8, UInt8, UInt8)) {
-        self.width = width
-        self.height = height
-        bytes = [UInt8](repeating: 0, count: width * height * 4)
-        for y in 0..<height {
-            for x in 0..<width {
-                let (r, g, b) = pixel(x, y)
-                let offset = (y * width + x) * 4
-                bytes[offset] = b
-                bytes[offset + 1] = g
-                bytes[offset + 2] = r
-                bytes[offset + 3] = 255
-            }
-        }
-    }
-
-    static func solid(_ width: Int, _ height: Int, _ r: UInt8, _ g: UInt8, _ b: UInt8) -> TestImage {
-        TestImage(width, height) { _, _ in (r, g, b) }
-    }
-
-    /// Screenpipe's `create_gradient_image`.
-    static func gradient(_ width: Int, _ height: Int) -> TestImage {
-        TestImage(width, height) { x, y in
-            (UInt8(Float(x) / Float(width) * 255), UInt8(Float(y) / Float(height) * 255), 128)
-        }
-    }
-
-    /// Screenpipe's `create_text_pattern_image`: dark "characters" on every other 20 px line.
-    static func textPattern(_ width: Int, _ height: Int, seed: Int) -> TestImage {
-        TestImage(width, height) { x, y in
-            let isTextLine = (y / 20) % 2 == 0
-            let isChar = ((x + seed) / 10) % 3 != 0
-            return isTextLine && isChar ? (30, 30, 30) : (255, 255, 255)
-        }
-    }
-
-    func withFrame<T>(_ body: (BGRAFrame) -> T) -> T {
-        bytes.withUnsafeBytes { body(BGRAFrame(width: width, height: height, bytesPerRow: width * 4, bytes: $0)) }
-    }
-}
-
-extension FrameComparer {
-    mutating func compare(_ image: TestImage) -> Double {
-        image.withFrame { compare($0) }
-    }
-}
-
 @Suite struct FrameComparerTests {
     // MARK: Ports of screenpipe's `frame_comparison.rs` tests
 
@@ -67,12 +14,14 @@ extension FrameComparer {
         #expect(second == 0)
     }
 
-    @Test func colorChangeChangesTheHash() {
-        // Red and blue have different luma but the hash must differ regardless.
-        var comparer = FrameComparer()
-        _ = comparer.compare(TestImage.solid(100, 100, 255, 0, 0))
-        let diff = comparer.compare(TestImage.solid(100, 100, 0, 0, 255))
-        #expect(diff > 0)
+    /// Port of `test_downscale_hash_preserves_color_changes`, plus a pair with equal luma.
+    @Test func colorHashCoversColorNotJustLuma() {
+        func hash(_ image: TestImage) -> UInt64 { image.withFrame { FrameComparer.thumbnail(of: $0).colorHash } }
+        #expect(hash(.solid(100, 100, 255, 0, 0)) != hash(.solid(100, 100, 0, 0, 255)))
+        // Blue and dark gray both have luma 18, so only the hash tells them apart.
+        let blue = TestImage.solid(8, 8, 0, 0, 255), gray = TestImage.solid(8, 8, 18, 18, 18)
+        #expect(blue.withFrame { FrameComparer.thumbnail(of: $0).histogram } == gray.withFrame { FrameComparer.thumbnail(of: $0).histogram })
+        #expect(hash(blue) != hash(gray))
     }
 
     @Test func detectsMajorChanges() {
@@ -98,15 +47,9 @@ extension FrameComparer {
 
     @Test func fullPipeline() {
         var comparer = FrameComparer()
-        let frames = [
-            TestImage.textPattern(1920, 1080, seed: 0),
-            TestImage.textPattern(1920, 1080, seed: 0),
-            TestImage.textPattern(1920, 1080, seed: 0),
-            TestImage.gradient(1920, 1080),
-            TestImage.solid(1920, 1080, 128, 128, 128),
-            TestImage.solid(1920, 1080, 128, 128, 128),
-            TestImage.solid(1920, 1080, 0, 0, 0),
-        ]
+        let text = TestImage.textPattern(1920, 1080, seed: 0)
+        let gray = TestImage.solid(1920, 1080, 128, 128, 128)
+        let frames = [text, text, text, .gradient(1920, 1080), gray, gray, .solid(1920, 1080, 0, 0, 0)]
         let results = frames.map { comparer.compare($0) }
         #expect(results[0] == 1)
         #expect(results[1] == 0)
@@ -150,11 +93,11 @@ extension FrameComparer {
     }
 
     @Test func sameHistogramDifferentLayoutIsNoChange() {
-        // Histograms ignore position: a swapped half-black/half-white frame differs only by hash.
+        // Histograms ignore position: swapped halves differ only in the hash, so the distance is 0.
         var comparer = FrameComparer()
-        _ = comparer.compare(TestImage(100, 100) { x, _ in x < 50 ? (0, 0, 0) : (255, 255, 255) })
-        let swapped = comparer.compare(TestImage(100, 100) { x, _ in x < 50 ? (255, 255, 255) : (0, 0, 0) })
-        #expect(swapped < VisualChangeProbe.threshold)
+        _ = comparer.compare(TestImage(8, 8) { x, _ in x < 4 ? (0, 0, 0) : (255, 255, 255) })
+        let swapped = comparer.compare(TestImage(8, 8) { x, _ in x < 4 ? (255, 255, 255) : (0, 0, 0) })
+        #expect(swapped == 0)
     }
 
     @Test func invalidFrameIsIgnored() {
@@ -170,15 +113,21 @@ extension FrameComparer {
     }
 
     @Test func rowPaddingIsSkipped() {
-        // A 4x4 frame with 8 bytes of padding per row compares equal to the unpadded one.
-        let plain = TestImage.gradient(4, 4)
+        // 16x16 samples a 4x4 thumbnail from rows 0, 4, 8 and 12, so a wrong stride reads padding.
+        let plain = TestImage.gradient(16, 16)
+        let rowBytes = 16 * 4
         var padded = [UInt8]()
-        for row in 0..<4 {
-            padded += plain.bytes[(row * 16)..<(row * 16 + 16)] + [UInt8](repeating: 7, count: 8)
+        for row in 0..<16 {
+            padded += plain.bytes[(row * rowBytes)..<((row + 1) * rowBytes)] + [UInt8](repeating: 0xFF, count: 16)
         }
-        var comparer = FrameComparer()
-        _ = comparer.compare(plain)
-        let diff = padded.withUnsafeBytes { comparer.compare(BGRAFrame(width: 4, height: 4, bytesPerRow: 24, bytes: $0)) }
-        #expect(diff == 0)
+        let expected = plain.withFrame { FrameComparer.thumbnail(of: $0) }
+        let honored = padded.withUnsafeBytes {
+            FrameComparer.thumbnail(of: BGRAFrame(width: 16, height: 16, bytesPerRow: rowBytes + 16, bytes: $0))
+        }
+        let ignored = padded.withUnsafeBytes {
+            FrameComparer.thumbnail(of: BGRAFrame(width: 16, height: 16, bytesPerRow: rowBytes, bytes: $0))
+        }
+        #expect(honored.colorHash == expected.colorHash)
+        #expect(ignored.colorHash != expected.colorHash)
     }
 }

@@ -31,7 +31,7 @@ Sources/
   ObserverCore/        pure logic + storage; no AppKit/AX/CG/SCK imports
     Model/             UIEvent (+ row columns), Frame, CaptureTrigger, ElementContext, Modifiers, screenpipe text/JSON helpers
     Aggregation/       TextBuffer, ScrollBuffer, key/clipboard classification, MouseMoveThrottle, ClipboardGate
-    Capture/           CaptureScheduler, ContentHash, TextQuality (thin-text rule), FrameComparer, VisualChangeProbe, StreamLivenessWatch
+    Capture/           CaptureScheduler, TriggerQueue, ContentHash, TextQuality (thin-text rule), FrameComparer, VisualChangeProbe, StreamLivenessWatch
     Privacy/           PrivacyPolicy (excluded apps, private windows, password fields), BrowserPrivacy (browser catalog, AppleScript parser, incognito-title cache), PIIRedactor
     Storage/           AppDatabase (GRDB, migrations), EventWriter, SnapshotStore
   ObserverMac/         system adapters
@@ -66,7 +66,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
                    └ CaptureTrigger ──► CaptureEngine (actor)
                                           ├ CaptureScheduler.decide(trigger, now)
                                           ├ WindowTextReader (ax queue) → text, hash
-                                          ├ ScreenCapturer (SCStream latest frame) → CGImage
+                                          ├ ScreenCapturer (stream frame or one-off) → CGImage
                                           ├ TextRecognizer if thin
                                           └ EventWriter.insertFrame(...)
 ```
@@ -131,15 +131,15 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 - `decide(trigger, now) -> .capture | .deferred(until:) | .debounced`. This applies the 200 ms debounce, the 1.5 s floor for the soft checkpoints (`typing_pause`, `key_press`, `clipboard`) counted from the last capture of any kind, and the checkpoint bypass.
 - `shouldStore(hash, trigger, now) -> Bool`. This applies dedup, the hard-checkpoint bypass, and the 30 s forced write.
 
-`CaptureEngine` runs one loop. It pulls triggers from an `AsyncStream`, merges a burst the way screenpipe's `reduce_drained_triggers` does (the last checkpoint wins, and tokens are unioned), and also wakes for deferred triggers, the 30 s idle timer, and `VisualChangeProbe`'s 3 s check, which compares the stream's latest frame (no extra screenshot) and requests `visual_change`.
+`CaptureEngine` runs screenpipe's loop. The Recorder pushes triggers into a `TriggerQueue` (4096, oldest dropped) owned by the engine actor. Each pass sleeps `pollInterval` (250 ms) when the queue is empty, then drains it, merging the way screenpipe's `reduce_drained_triggers` does (the last checkpoint wins, and tokens are unioned). A pass that drains nothing asks `pollActivity` (idle, then the held soft checkpoint) and then `VisualChangeProbe`, which compares the stream's latest frame (a one-off screenshot only when the stream has none) and requests `visual_change`. Screenpipe moved from awaiting its channel to this sleep-then-drain because the waiting task sometimes never resumed in production.
 
 ### 5. Screenshot from a persistent `SCStream` of one display
 
 - **Which display:** the bounds of the focused window (`AXPosition`/`AXSize`) pick the `CGDirectDisplayID`. If there is no window, the display under the cursor is used.
 - **The screenshot:**
-  - It comes from one `SCStream` of that display at 2 fps (screenpipe's macOS 14+ screenshot source), which keeps the latest complete frame and counts every callback for `StreamLivenessWatch`. Focus, click and visual-change captures wait for the first callback after the request; the rest read the latest frame. macOS 14 sets our minimum version.
+  - It comes from one `SCStream` of that display at 2 fps (screenpipe's macOS 14+ screenshot source), which keeps the latest complete frame and counts every callback for `StreamLivenessWatch`. Focus, click and visual-change captures, and any capture after the focused app changed, take a one-off `SCScreenshotManager` screenshot with the same filter so the pixels are current; the rest read the latest frame, falling back to a one-off screenshot when the stream fails. This is screenpipe's `sck-rs` model, which matches our exclusion filter. macOS 14 sets our minimum version.
   - The content filter is the display, excluding our own app and any running excluded apps, so their windows aren't drawn. The stream is recreated when that set or the display changes, released on pause, lock and when focus leaves the display, and rebuilt after unlock, wake or display reconfiguration (see the frame-capture spec).
-  - The output is sized to at most 1920 px wide.
+  - Capture is at the display's native pixel size (points × pixel scale), with the menu bar on 14.2+, so OCR reads full-resolution text; only the stored JPEG is scaled to at most 1920 px wide.
   - `SCShareableContent` is cached and refreshed when displays or running apps change.
 - **Writing the image:** it is encoded as JPEG at quality 0.8 with `CGImageDestination`. `SnapshotStore` writes it to `snapshots/YYYY-MM-DD/<epoch_ms>_m<displayID>.jpg`. `device_name` is `monitor_<displayID>`, screenpipe's format.
 - **Alternative considered:** screenpipe's whole-display capture with GPU masking of excluded windows against a validated window scene. Rejected: it serves window-title patterns and URL allowlists, which we don't have; our app-level exclusion is done by the content filter, as screenpipe's `sck-rs` stream does.
@@ -208,7 +208,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 - Row semantics against screenpipe: byte truncation (`truncate` vectors), `text_length`, `app_pid`, bounds and ancestors JSON, clipboard op in `modifiers`.
 - Key/clipboard classification, `MouseMoveThrottle`, `ClipboardGate`.
 - `PIIRedactor`: screenpipe's pattern cases.
-- `CaptureScheduler`: debounce, the soft-checkpoint floor and its deferral, hard-checkpoint bypass, dedup, the 30 s forced write.
+- `CaptureScheduler`: debounce, the soft-checkpoint floor and its deferral, hard-checkpoint bypass, dedup, the 30 s forced write, and the order of a pass that drains nothing; `TriggerQueue` draining and overflow.
 - `FrameComparer`, `VisualChangeProbe` and `StreamLivenessWatch`: ports of screenpipe's comparer, visual-check gate and liveness tests, and `image_compare`'s Hellinger vectors.
 - `PrivacyPolicy`: excluded-app substring matching, private titles in several languages, password-field detection; `BrowserIncognitoCache` and the AppleScript output parser.
 - The thin-text rule and FNV hash vectors.

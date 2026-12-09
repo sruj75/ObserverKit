@@ -54,31 +54,31 @@ import Testing
 
     @Test func firstFrameCountsAsAChange() {
         var probe = VisualChangeProbe(now: at(0))
-        let changed = TestImage.solid(64, 64, 0, 0, 0).withFrame { probe.check($0, now: at(3000)) }
+        let changed = probe.check(TestImage.solid(64, 64, 0, 0, 0), now: at(3000))
         #expect(changed)
     }
 
     @Test func unchangedScreenIsNoChange() {
         var probe = VisualChangeProbe(now: at(0))
         let image = TestImage.solid(64, 64, 0, 0, 0)
-        _ = image.withFrame { probe.check($0, now: at(3000)) }
-        let changed = image.withFrame { probe.check($0, now: at(6000)) }
+        _ = probe.check(image, now: at(3000))
+        let changed = probe.check(image, now: at(6000))
         #expect(!changed)
     }
 
     @Test func largeChangeIsAChange() {
         var probe = VisualChangeProbe(now: at(0))
-        _ = TestImage.solid(64, 64, 0, 0, 0).withFrame { probe.check($0, now: at(3000)) }
-        let changed = TestImage.solid(64, 64, 255, 255, 255).withFrame { probe.check($0, now: at(6000)) }
+        _ = probe.check(TestImage.solid(64, 64, 0, 0, 0), now: at(3000))
+        let changed = probe.check(TestImage.solid(64, 64, 255, 255, 255), now: at(6000))
         #expect(changed)
     }
 
     @Test func seededCaptureIsTheReference() {
         var probe = VisualChangeProbe(now: at(0))
-        _ = TestImage.solid(64, 64, 0, 0, 0).withFrame { probe.check($0, now: at(3000)) }
+        _ = probe.check(TestImage.solid(64, 64, 0, 0, 0), now: at(3000))
         let white = TestImage.solid(64, 64, 255, 255, 255)
-        white.withFrame { probe.seed($0) }
-        let changed = white.withFrame { probe.check($0, now: at(6000)) }
+        probe.seed(white)
+        let changed = probe.check(white, now: at(6000))
         #expect(!changed)
     }
 
@@ -92,9 +92,9 @@ import Testing
     @Test func resetForgetsTheReference() {
         var probe = VisualChangeProbe(now: at(0))
         let image = TestImage.solid(64, 64, 0, 0, 0)
-        _ = image.withFrame { probe.check($0, now: at(3000)) }
+        _ = probe.check(image, now: at(3000))
         probe.reset()
-        let changed = image.withFrame { probe.check($0, now: at(6000)) }
+        let changed = probe.check(image, now: at(6000))
         #expect(changed)
     }
 }
