@@ -47,7 +47,7 @@ Wherever this spec truncates text to N bytes, the system SHALL keep the text unc
 - **THEN** its `text_length` is 4
 
 ### Requirement: App switch events
-The system SHALL emit one `app_switch` event each time the frontmost application changes, storing the new app's name in `app_name` and `text_content`, its pid in `app_pid`, and no window title.
+The system SHALL emit one `app_switch` event each time the focused application changes, storing the new app's name in `app_name` and `text_content`, its pid in `app_pid`, and no window title.
 
 #### Scenario: Switching apps
 - **WHEN** the user activates Mail while Safari was frontmost
@@ -58,7 +58,7 @@ The system SHALL emit one `app_switch` event each time the frontmost application
 - **THEN** no `app_switch` row is written
 
 ### Requirement: Window focus events
-The system SHALL emit a `window_focus` event when the frontmost app changes or the focused window's title changes, storing the app name in `app_name`, the title truncated to 200 bytes in `window_title`, and the title (or the app name when there is no title) in `text_content`.
+The system SHALL emit a `window_focus` event when the focused app changes or the focused window's title changes, storing the app name in `app_name`, the title truncated to 200 bytes in `window_title`, and the title (or the app name when there is no title) in `text_content`.
 
 #### Scenario: Switching tabs changes the title
 - **WHEN** the user switches browser tabs and the window title changes
