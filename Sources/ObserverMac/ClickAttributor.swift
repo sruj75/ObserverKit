@@ -1,6 +1,7 @@
 import ApplicationServices
 import Foundation
 import ObserverCore
+import os
 
 /// A click attributed to the app, window and element under the pointer.
 public struct AttributedClick: Sendable, Equatable {
@@ -36,6 +37,8 @@ public final class ClickAttributor: Sendable {
     /// Screenpipe's `collect_ancestor_chain` time budget; the hop limit is `ElementContext.maxAncestorHops`.
     public static let ancestorBudget: Duration = .milliseconds(15)
 
+    static let logger = Logger(subsystem: "com.neuroprod.observer", category: "click")
+
     private let policy: PrivacyPolicy
     private let ownPID: pid_t
 
@@ -48,15 +51,17 @@ public final class ClickAttributor: Sendable {
     /// `validate_click_request_age` runs before taking the lock, so waiting behind another query
     /// keeps the click instead of dropping it.
     public func attribute(_ input: RawInput) async -> AttributedClick? {
-        guard ContinuousClock.now - input.uptime <= Self.maxAge else { return nil }
+        guard ContinuousClock.now - input.uptime <= Self.maxAge else { return Self.drop("older than 2 s", input) }
         return await AXQueue.shared.run { [self] in resolve(input) }
     }
 
     private func resolve(_ input: RawInput) -> AttributedClick? {
         let pid = input.targetPID
-        guard pid > 0, input.x.isFinite, input.y.isFinite, input.y >= Self.menuBarHeight, pid != ownPID,
-              let appName = AppIdentity.name(pid: pid), policy.shouldCaptureApp(appName)
-        else { return nil }
+        guard pid > 0, input.x.isFinite, input.y.isFinite else { return Self.drop("no target pid or point", input) }
+        guard input.y >= Self.menuBarHeight else { return Self.drop("menu bar", input) }
+        guard pid != ownPID else { return Self.drop("own app", input) }
+        guard let appName = AppIdentity.name(pid: pid) else { return Self.drop("no app name", input) }
+        guard policy.shouldCaptureApp(appName) else { return Self.drop("excluded app", input) }
         let isBrowser = BrowserURLRules.isKnownBrowser(appName)
 
         if isBrowser {
@@ -73,17 +78,17 @@ public final class ClickAttributor: Sendable {
             // Safari can report hit-testing as unsupported while exposing its windows.
             (hit, elementHit) = (window, false)
         } else {
-            return nil
+            return Self.drop("hit-test failed", input)
         }
-        guard isClickTarget(hit, pid: pid) else { return nil }
+        guard isClickTarget(hit, pid: pid) else { return Self.drop("element belongs to pid \(hit.pid ?? -1)", input) }
         hit.withTimeout()
 
-        guard let window = clickedWindow(of: hit, pid: pid) else { return nil }
+        guard let window = clickedWindow(of: hit, pid: pid) else { return Self.drop("no AXWindow above \(hit.role ?? "?")", input) }
         window.withTimeout()
         let rawTitle = Self.title(of: window)
         let target = PrivacyTarget(appName: appName, pid: pid, windowTitle: rawTitle)
         guard policy.allowsClick(target), let windowTitle = rawTitle else {
-            return nil
+            return Self.drop(rawTitle?.isEmpty == false ? "private window title" : "no window title", input)
         }
 
         let element = elementHit ? context(of: hit, x: input.x, y: input.y) : nil
@@ -94,6 +99,12 @@ public final class ClickAttributor: Sendable {
             if Self.title(of: window) != rawTitle { url = nil }
         }
         return AttributedClick(input: input, appName: appName, windowTitle: windowTitle, element: element, browserURL: url)
+    }
+
+    /// Logs why a click was dropped, at debug level, without the window title or element text.
+    private static func drop(_ reason: String, _ input: RawInput) -> AttributedClick? {
+        logger.debug("click dropped (pid \(input.targetPID)): \(reason, privacy: .public)")
+        return nil
     }
 
     /// Screenpipe's `validate_click_element_pid`: the element belongs to the event's target and

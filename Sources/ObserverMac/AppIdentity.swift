@@ -13,4 +13,14 @@ public enum AppIdentity {
         else { return nil }
         return name
     }
+
+    /// The executable's name ("Cursor"), which is what screenpipe's `proc_name` returns. App-family
+    /// rules keyed on screenpipe's lowercase names check it too, because a display name can be
+    /// rebranded: Cursor's `localizedName` is "Grok Build".
+    public static func processName(pid: pid_t) -> String? {
+        guard pid > 0, let name = NSRunningApplication(processIdentifier: pid)?.executableURL?.lastPathComponent,
+              !name.isEmpty
+        else { return nil }
+        return name
+    }
 }

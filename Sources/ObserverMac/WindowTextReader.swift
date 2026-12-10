@@ -96,7 +96,9 @@ public final class WindowTextReader: Sendable {
         guard walked else { return .text(result) }
 
         var walk = Walk(start: .now)
-        if VSCodeRules.isVSCodeLike(appName) {
+        // Screenpipe matches on the process name; a rebranded display name ("Grok Build" for
+        // Cursor) would otherwise lose the terminal handling.
+        if VSCodeRules.isVSCodeLike(appName) || AppIdentity.processName(pid: pid).map(VSCodeRules.isVSCodeLike) == true {
             walk.maxDepth = max(walk.maxDepth, VSCodeRules.maxDepth)
             // The window title keeps naming the last editor file while the terminal is focused.
             if let name = terminalWindowName(app: app) {

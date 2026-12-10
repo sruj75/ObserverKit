@@ -15,6 +15,14 @@ import os
 /// after the user has switched away. Clicks are kept: macOS delivers a mouse-down before the
 /// focus moves, so `ClickAttributor` checks them against the app under the pointer.
 ///
+/// Deliberate difference: the tap sits at `cgAnnotatedSessionEventTap`, not screenpipe's
+/// session location. At the session location macOS hasn't routed the event yet, so a mouse-down's
+/// target pid is the frontmost app and its receiver window (field 92) is empty. Screenpipe's pid
+/// cross-check then drops every first click into a background window, the Dock or the desktop,
+/// and its Safari receiver-window fallback never applies. The annotated location is the same
+/// session-wide stream after macOS has attached the receiving app and window, which is what
+/// screenpipe's click code assumes it reads (verified on macOS 26).
+///
 /// The tap needs Input Monitoring. One instance taps once: `start()`, then `stop()`, which ends
 /// `inputs`.
 public final class InputTap: @unchecked Sendable {
@@ -52,7 +60,7 @@ public final class InputTap: @unchecked Sendable {
         let mask = Self.eventMask(captureMouseMove: captureMouseMove)
         let thread = Thread { [self] in
             let port = CGEvent.tapCreate(
-                tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
+                tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
                 eventsOfInterest: mask, callback: tapCallback,
                 userInfo: Unmanaged.passUnretained(box).toOpaque())
             guard let port, let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
