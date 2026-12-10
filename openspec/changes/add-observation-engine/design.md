@@ -17,7 +17,7 @@ Toolchain on the development machine: Swift 6.2, Xcode 26, macOS 26; no xcodegen
 - Store rows that mean what screenpipe's rows mean: the same event types, the same column semantics (`text_length`, `app_pid`, `browser_url`, `modifiers` for clipboard, `element_bounds` and `element_ancestors` JSON), and the same byte-based truncation. Where we deliberately differ, the reason is written down in §3.
 
 **Non-Goals:**
-- Matching screenpipe's performance work in v1: persistent capture streams, Warm/Cold monitor states, retained AX trees, power profiles, and the adaptive scroll cadence (`scroll_interval_ms`, 1–5 s) that depends on them. The scroll buffer's 1 s maximum burst is fixed at creation.
+- Matching screenpipe's performance work in v1: Warm/Cold monitor states, retained AX trees, power profiles, and the adaptive scroll cadence (`scroll_interval_ms`, 1–5 s) that depends on them. The scroll buffer's 1 s maximum burst is fixed at creation.
 - An `elements` table, `accessibility_tree_json`, or `simhash`. These can be added later as new columns or tables.
 - A settings window. The excluded-app list is editable with `defaults write` only.
 
@@ -31,7 +31,7 @@ Sources/
   ObserverCore/        pure logic + storage; no AppKit/AX/CG/SCK imports
     Model/             UIEvent (+ row columns), Frame, CaptureTrigger, ElementContext, Modifiers, screenpipe text/JSON helpers
     Aggregation/       TextBuffer, ScrollBuffer, key/clipboard classification, MouseMoveThrottle, ClipboardGate
-    Capture/           CaptureScheduler, ContentHash, TextQuality (thin-text rule)
+    Capture/           CaptureScheduler, TriggerQueue, ContentHash, TextQuality (thin-text rule), FrameComparer, VisualChangeProbe, StreamLivenessWatch
     Privacy/           PrivacyPolicy (excluded apps, private windows, password fields), BrowserPrivacy (browser catalog, AppleScript parser, incognito-title cache), PIIRedactor
     Storage/           AppDatabase (GRDB, migrations), EventWriter, SnapshotStore
   ObserverMac/         system adapters
@@ -39,7 +39,7 @@ Sources/
     FocusTracker       NSWorkspace + AXObserver → app/window changes
     ClickAttributor    AX hit-test → ElementContext
     WindowTextReader   bounded AX tree walk of the focused window
-    ScreenCapturer     ScreenCaptureKit screenshot of one display
+    ScreenCapturer     persistent ScreenCaptureKit stream of the focused display
     TextRecognizer     Vision OCR
     ClipboardMonitor   NSPasteboard reads on Cmd+C/X/V and a 750 ms changeCount poll
     BrowserPrivacyProbe  Automation permission check + osascript incognito query for Chrome-based browsers
@@ -66,7 +66,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
                    └ CaptureTrigger ──► CaptureEngine (actor)
                                           ├ CaptureScheduler.decide(trigger, now)
                                           ├ WindowTextReader (ax queue) → text, hash
-                                          ├ ScreenCapturer (SCK async) → CGImage
+                                          ├ ScreenCapturer (stream frame or one-off) → CGImage
                                           ├ TextRecognizer if thin
                                           └ EventWriter.insertFrame(...)
 ```
@@ -127,24 +127,22 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 
 ### 4. Capture scheduling as a pure state machine
 
-`CaptureScheduler` holds `lastCaptureAt`, `lastTypingCaptureAt`, `lastStoredAt`, `lastContentHash` and an optional deferred trigger. It exposes two functions:
-- `decide(trigger, now) -> .capture | .defer(until:) | .drop`. This applies the 200 ms debounce, the 1.5 s floor shared by the soft checkpoints (`typing_pause`, `key_press`, `clipboard`), and the hard-checkpoint bypass.
+`CaptureScheduler` holds `lastCaptureAt`, `lastStoredAt`, `lastContentHash` and an optional deferred trigger. It exposes two functions:
+- `decide(trigger, now) -> .capture | .deferred(until:) | .debounced`. This applies the 200 ms debounce, the 1.5 s floor for the soft checkpoints (`typing_pause`, `key_press`, `clipboard`) counted from the last capture of any kind, and the checkpoint bypass.
 - `shouldStore(hash, trigger, now) -> Bool`. This applies dedup, the hard-checkpoint bypass, and the 30 s forced write.
 
-`CaptureEngine` runs one loop. It pulls triggers from an `AsyncStream`, merges a burst the way screenpipe's `reduce_drained_triggers` does (the last checkpoint wins, and tokens are unioned), and also wakes for deferred triggers and the 30 s idle timer.
+`CaptureEngine` runs screenpipe's loop. The Recorder pushes triggers into a `TriggerQueue` (4096, oldest dropped) owned by the engine actor. Each pass sleeps `pollInterval` (250 ms) when the queue is empty, then drains it, merging the way screenpipe's `reduce_drained_triggers` does (the last checkpoint wins, and tokens are unioned). A pass that drains nothing asks `pollActivity` (idle, then the held soft checkpoint) and then `VisualChangeProbe`, which compares the stream's latest frame (a one-off screenshot only when the stream has none) and requests `visual_change`. Screenpipe moved from awaiting its channel to this sleep-then-drain because the waiting task sometimes never resumed in production.
 
-The `visual_change` trigger (screen changes with no input) is left out of v1. The idle fallback covers that case less precisely. Alternative considered: port the pixel-diff probe. Rejected for v1 because it means screenshotting every 3 s even when nothing is happening.
-
-### 5. Screenshot via `SCScreenshotManager`, one display, no persistent stream
+### 5. Screenshot from a persistent `SCStream` of one display
 
 - **Which display:** the bounds of the focused window (`AXPosition`/`AXSize`) pick the `CGDirectDisplayID`. If there is no window, the display under the cursor is used.
 - **The screenshot:**
-  - It is taken with `SCScreenshotManager.captureImage(contentFilter:configuration:)`, which needs macOS 14 and sets our minimum version.
-  - The content filter is the display, excluding our own app and any running excluded apps, so their windows aren't drawn.
-  - The output is sized to at most 1920 px wide.
+  - It comes from one `SCStream` of that display at 2 fps (screenpipe's macOS 14+ screenshot source), which keeps the latest complete frame and counts every callback for `StreamLivenessWatch`. Focus, click and visual-change captures, and any capture after the focused app changed, take a one-off `SCScreenshotManager` screenshot with the same filter so the pixels are current; the rest read the latest frame, falling back to a one-off screenshot when the stream fails. This is screenpipe's `sck-rs` model, which matches our exclusion filter. macOS 14 sets our minimum version.
+  - The content filter is the display, excluding our own app and any running excluded apps, so their windows aren't drawn. The stream is recreated when that set or the display changes, released on pause, lock and when focus leaves the display, and rebuilt after unlock, wake or display reconfiguration (see the frame-capture spec).
+  - Capture is at the display's native pixel size (points × pixel scale), with the menu bar on 14.2+, so OCR reads full-resolution text; only the stored JPEG is scaled to at most 1920 px wide.
   - `SCShareableContent` is cached and refreshed when displays or running apps change.
 - **Writing the image:** it is encoded as JPEG at quality 0.8 with `CGImageDestination`. `SnapshotStore` writes it to `snapshots/YYYY-MM-DD/<epoch_ms>_m<displayID>.jpg`. `device_name` is `monitor_<displayID>`, screenpipe's format.
-- **Alternative considered:** a persistent `SCStream` per display, as screenpipe uses. It has lower latency per capture but brings stream lifecycle, stall watchdogs and frame buffering. For v1 the cost of a one-shot screenshot (tens of ms) is acceptable. The `ScreenCapturer` interface lets us switch later.
+- **Alternative considered:** screenpipe's whole-display capture with GPU masking of excluded windows against a validated window scene. Rejected: it serves window-title patterns and URL allowlists, which we don't have; our app-level exclusion is done by the content filter, as screenpipe's `sck-rs` stream does.
 
 ### 6. Window text, hash, OCR
 
@@ -153,10 +151,10 @@ The `visual_change` trigger (screen changes with no input) is left out of v1. Th
   - It skips the roles screenpipe skips: scroll bars, images, splitters, menus, toolbars, progress and busy indicators, and `AXSecureTextField`.
   - Text is taken from the value of static text, text fields and text areas, and from the title of headings, links, buttons and cells.
   - Lines are joined with `\n`, with consecutive duplicates removed.
-  - For each piece of text it records whether it came from a control role (button, menu item, tab, toolbar item). That feeds the thin-text rule.
+  - For each piece of text it records the role it came from. That feeds the thin-text rule.
 - **`ContentHash`:** FNV-1a 64-bit over the UTF-8 text, stored as `Int64`. Swift's `Hasher` is seeded per process, so it can't be used for a persistent hash.
-- **Thin-text rule:** text is thin if it is under 100 characters, or if under 30% of its characters come from non-control roles. That is screenpipe's `a11y_content_is_thin` without its canvas-app list.
-- **OCR:** when text is thin, the screenshot is cropped to the focused window and run through `VNRecognizeTextRequest` (accurate, with language correction) on a utility queue. `text_source` is `ocr` when the AX text was empty and `hybrid` otherwise, with `full_text` set to AX text + `\n` + OCR text.
+- **Thin-text rule:** screenpipe's `a11y_content_is_thin`. Text is thin if the window title or URL matches its canvas-app lists, if it is under 100 UTF-8 bytes, or if under 30% of its bytes come from roles outside its chrome-role list.
+- **OCR:** when the AX text is empty or thin, the screenshot is cropped to the focused window and run through `VNRecognizeTextRequest` (accurate, with language correction) on a utility queue. `text_source` is `ocr` when the AX text was empty and `hybrid` otherwise, with `full_text` set to AX text + `\n` + OCR text.
 - **No screenshot:** if Screen Recording is missing, no screenshot is taken and `text_source` is `accessibility` (or null if there is no text).
 
 ### 7. Storage with GRDB
@@ -210,7 +208,8 @@ The `visual_change` trigger (screen changes with no input) is left out of v1. Th
 - Row semantics against screenpipe: byte truncation (`truncate` vectors), `text_length`, `app_pid`, bounds and ancestors JSON, clipboard op in `modifiers`.
 - Key/clipboard classification, `MouseMoveThrottle`, `ClipboardGate`.
 - `PIIRedactor`: screenpipe's pattern cases.
-- `CaptureScheduler`: debounce, the typing floor and its deferral, hard-checkpoint bypass, dedup, the 30 s forced write.
+- `CaptureScheduler`: debounce, the soft-checkpoint floor and its deferral, hard-checkpoint bypass, dedup, the 30 s forced write, and the order of a pass that drains nothing; `TriggerQueue` draining and overflow.
+- `FrameComparer`, `VisualChangeProbe` and `StreamLivenessWatch`: ports of screenpipe's comparer, visual-check gate and liveness tests, and `image_compare`'s Hellinger vectors.
 - `PrivacyPolicy`: excluded-app substring matching, private titles in several languages, password-field detection; `BrowserIncognitoCache` and the AppleScript output parser.
 - The thin-text rule and FNV hash vectors.
 - `AppDatabase`: migrations on a temp file, FTS insert/update/delete triggers, batch flush, the token→`frame_id` link, and snapshot cleanup when an insert fails.
@@ -221,11 +220,10 @@ The `ObserverMac` adapters are checked manually against the spec scenarios using
 
 - **[Chromium and Electron apps expose little AX text]** → `AXManualAccessibility` on Electron, and OCR fallback through the thin-text rule.
 - **[Screen Recording grant may only take effect after relaunch]** → the menu shows "Relaunch to apply" when the grant is detected but capture still fails.
-- **[A one-shot screenshot per capture costs more than a stream]** → it is bounded by the 200 ms debounce and dedup. It can move to a persistent `SCStream` behind the same interface.
+- **[An always-on stream keeps `replayd` busy and shows the screen-recording indicator]** → 2 fps as screenpipe, released on pause, lock, and when focus leaves the display.
 - **[An AX call hangs in an unresponsive app]** → messaging timeouts, the 250 ms walk budget, and a single ax queue, so at worst one capture is late. Click requests older than 2 s are dropped.
 - **[Typed text and clipboard content are sensitive]** → both are on by default, as in screenpipe. Excluded apps block all events, and macOS Secure Input keeps keystrokes from the event tap; private windows block clicks and frames but not input (screenpipe parity, see the `capture-privacy` spec). Both pass through `PIIRedactor` before storage. Pausing clears the buffers, and the typed-text toggle sits at the top level of the menu.
 - **[The event tap is disabled by the system under load]** → re-enable on `tapDisabledBy*`, and log when it happens.
-- **[No `visual_change` trigger]** → a video or auto-updating page between inputs is captured only every 30 s. This is an accepted v1 limitation.
 - **[Unbounded disk growth]** → there is no retention in v1. "Open Data Folder" makes the size visible. Retention is a follow-up change.
 
 ## Migration Plan
