@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 @testable import ObserverCore
 
 let testSession = UUID()
@@ -76,4 +77,79 @@ extension VisualChangeProbe {
     mutating func seed(_ image: TestImage) {
         image.withFrame { seed($0) }
     }
+}
+
+// MARK: Storage
+
+/// A fresh directory under the system temp folder, removed when the value is released.
+final class TempDirectory: Sendable {
+    let url: URL
+
+    init() throws {
+        url = FileManager.default.temporaryDirectory.appendingPathComponent("ObserverCoreTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    var databasePath: String { url.appendingPathComponent(AppDatabase.fileName).path }
+    var snapshots: SnapshotStore { SnapshotStore(in: url) }
+}
+
+extension AppDatabase {
+    /// The first column of the first row as an integer (a count, a pragma value).
+    func int(_ sql: String) throws -> Int {
+        try read { try Int.fetchOne($0, sql: sql) ?? 0 }
+    }
+
+    func row(_ sql: String, _ arguments: StatementArguments = []) throws -> Row? {
+        try pool.read { try Row.fetchOne($0, sql: sql, arguments: arguments) }
+    }
+
+    func execute(_ sql: String) throws {
+        try pool.write { try $0.execute(sql: sql) }
+    }
+}
+
+/// A typed-text event in `app` / `window`.
+func textEvent(_ text: String = "hi", app: String = "Notes", window: String? = "Doc", at relativeMs: Int64 = 0) -> UIEvent {
+    UIEvent(stamp: stamp(relativeMs), context: context(app, window: window), kind: .text(text))
+}
+
+/// A flush timer the test fires by hand: `sleep` suspends until `fire()`.
+final class ManualTimer: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var sleep: EventWriter.Sleep {
+        { _ in await self.wait() }
+    }
+
+    private func wait() async {
+        await withCheckedContinuation { continuation in
+            lock.withLock { waiters.append(continuation) }
+        }
+    }
+
+    var armed: Bool { lock.withLock { !waiters.isEmpty } }
+
+    func fire() {
+        let fired = lock.withLock {
+            defer { waiters.removeAll() }
+            return waiters
+        }
+        fired.forEach { $0.resume() }
+    }
+}
+
+/// Polls `condition` until it holds or `timeout` passes; returns whether it held.
+func eventually(timeout: Duration = .seconds(2), _ condition: () async throws -> Bool) async rethrows -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while ContinuousClock.now < deadline {
+        if try await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return try await condition()
 }

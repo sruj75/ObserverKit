@@ -121,7 +121,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 - **Browser URL:** the reader finds the first `AXWebArea` within depth 12 of the window and reads `AXURL`. This works for Safari and for Chromium once its accessibility tree is active. For Electron and Chromium apps, `AXManualAccessibility = true` is set once per pid to turn the tree on. `AXEnhancedUserInterface` is never set, because screenpipe documents that it breaks window animations.
 - **Event → frame link:**
   - Each `UIEvent` gets an in-memory `token` (UUID). A trigger carries the tokens of the events that caused it.
-  - `EventWriter.insertFrame` first flushes pending events, then inserts the frame, then runs `UPDATE ui_events SET frame_id = ? WHERE id IN (…)`.
+  - `EventWriter.insertFrame` first flushes pending events, then inserts the frame, then runs screenpipe's guarded `UpdateUiEventFrameId` per event: only a null `frame_id`, and only when the frame has the event's app, window title and (if set) URL.
   - It resolves tokens through a bounded token→rowid map holding the last 1000 events.
   - This is screenpipe's correlation-id scheme with the cross-process parts removed; the token is a UUID instead of a counter.
 
@@ -141,7 +141,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - The content filter is the display, excluding our own app and any running excluded apps, so their windows aren't drawn. The stream is recreated when that set or the display changes, released on pause, lock and when focus leaves the display, and rebuilt after unlock, wake or display reconfiguration (see the frame-capture spec).
   - Capture is at the display's native pixel size (points × pixel scale), with the menu bar on 14.2+, so OCR reads full-resolution text; only the stored JPEG is scaled to at most 1920 px wide.
   - `SCShareableContent` is cached and refreshed when displays or running apps change.
-- **Writing the image:** it is encoded as JPEG at quality 0.8 with `CGImageDestination`. `SnapshotStore` writes it to `snapshots/YYYY-MM-DD/<epoch_ms>_m<displayID>.jpg`. `device_name` is `monitor_<displayID>`, screenpipe's format.
+- **Writing the image:** it is encoded as JPEG at quality 0.8 with `CGImageDestination`. `SnapshotStore` writes it to `snapshots/YYYY-MM-DD/<epoch_ms>_m<displayID>.jpg`, with the UTC date as screenpipe's `snapshot_writer`. `device_name` is `monitor_<displayID>`, screenpipe's format.
 - **Alternative considered:** screenpipe's whole-display capture with GPU masking of excluded windows against a validated window scene. Rejected: it serves window-title patterns and URL allowlists, which we don't have; our app-level exclusion is done by the content filter, as screenpipe's `sck-rs` stream does.
 
 ### 6. Window text, hash, OCR
@@ -159,11 +159,11 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 
 ### 7. Storage with GRDB
 
-- **Connection:** a `DatabasePool` in WAL mode with `busy_timeout` 5 s, so the menu's counts and outside `sqlite3` readers don't block writes.
+- **Connection:** a `DatabasePool` in WAL mode with `busy_timeout` 5 s on every connection, so the menu's counts and outside `sqlite3` readers don't block writes.
 - **Migrations:** GRDB's `DatabaseMigrator`, with named migrations (`v1_frames`, `v1_ui_events`). The SQL is the exact DDL from the activity-storage spec, copied from screenpipe's final schema minus unused columns. `frames_fts` uses external content (`content='frames'`) and the `frames_ai`/`frames_ad`/`frames_au` triggers from screenpipe migration `20260415000000`.
-- **Timestamps:** stored as ISO-8601 UTC text with milliseconds (`2026-12-05T10:00:00.123Z`). Screenpipe stores RFC 3339 text, and this sorts lexically.
+- **Timestamps:** stored as ISO-8601 UTC text with milliseconds (`2026-12-05T10:00:00.123Z`). Screenpipe stores `to_rfc3339()` text (`+00:00`, variable fraction); fixed-width text with `Z` sorts lexically.
 - **`EventWriter`:**
-  - It is an actor that buffers events and flushes at 100 events or 1 s, in one transaction per flush.
+  - It is an actor that buffers events and flushes at 100 events or 1 s, at most 100 events per transaction.
   - A frame insert is its own transaction, preceded by an event flush.
   - On a write failure the batch is kept and retried. The buffer is capped at 1000 events, and the oldest are dropped with a log line beyond that.
   - `shutdown()` flushes synchronously.
