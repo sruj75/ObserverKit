@@ -120,7 +120,7 @@ Screenpipe parity: `FrameComparer::compare` and `capture_can_seed_visual_compare
 - **THEN** the next visual check finds no change
 
 ### Requirement: Capture rate limits
-Captures SHALL be at least 200 ms apart. Hard checkpoints (`app_switch`, `window_focus`, `scroll_stop`, `idle`, `manual`) and soft checkpoints past their floor SHALL bypass this debounce. A `click` inside the debounce SHALL NOT be captured; its events are linked to the last stored frame.
+Captures SHALL be at least 200 ms apart. Hard checkpoints (`app_switch`, `window_focus`, `scroll_stop`, `idle`, `manual`) and soft checkpoints past their floor SHALL bypass this debounce. A `click` inside the debounce SHALL NOT be captured; its events are linked to the last stored frame when it shows the same window.
 
 Screenpipe parity: as `can_capture` and the debounced branch in `event_driven_capture.rs`, without its HD and power-profile modes.
 
@@ -139,7 +139,7 @@ Screenpipe parity: as `can_capture_checkpoint` (`CHECKPOINT_MIN_INTERVAL_MS`), `
 
 #### Scenario: App switch takes over a deferred checkpoint
 - **WHEN** the user copies text 0.2 seconds after a capture and then switches apps
-- **THEN** the "app_switch" capture happens at once, the copy's event is linked to its frame, and no separate "clipboard" capture follows
+- **THEN** the "app_switch" capture happens at once and no separate "clipboard" capture follows; the copy's event, from the previous window, stays unlinked
 
 ### Requirement: Content dedup
 The system SHALL skip storing a frame when its content hash equals the previous stored frame's, unless the trigger is `app_switch`, `window_focus`, `scroll_stop`, `idle`, or `manual`, or 30 seconds or more have passed since the last stored frame. A capture with no window text, or whose hash is zero, SHALL never be skipped. An `app_switch` or `window_focus` trigger SHALL clear the previous hash.

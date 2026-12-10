@@ -58,7 +58,7 @@ The app SHALL persist these settings in `UserDefaults` with screenpipe's default
 - **THEN** shortcut keystrokes are recorded as `key` rows
 
 ### Requirement: Recording summary
-The menu SHALL show today's count of stored frames and UI events, refreshed while the menu is open.
+The menu SHALL show the count of frames and UI events stored since local midnight, refreshed while the menu is open.
 
 #### Scenario: Viewing counts
 - **WHEN** the user opens the menu after a minute of activity

@@ -7,7 +7,9 @@ Defines the local on-disk data model for observed activity — the SQLite tables
 ## ADDED Requirements
 
 ### Requirement: Data location
-The system SHALL store its database at `~/Library/Application Support/NeuroprodObserver/db.sqlite` and screenshots under `~/Library/Application Support/NeuroprodObserver/snapshots/YYYY-MM-DD/`, creating directories as needed.
+The system SHALL store its database at `~/Library/Application Support/NeuroprodObserver/db.sqlite` and screenshots under `~/Library/Application Support/NeuroprodObserver/snapshots/YYYY-MM-DD/`, named by the capture's UTC date, creating directories as needed.
+
+Screenpipe parity: `snapshot_writer.rs` names folders from the UTC capture time, and its retention compares folder names with a UTC cutoff.
 
 #### Scenario: First launch
 - **WHEN** the app launches for the first time
@@ -48,6 +50,15 @@ The `ui_events` table SHALL be indexed by `timestamp`, `event_type`, `app_name`,
 - **WHEN** `EXPLAIN QUERY PLAN SELECT * FROM ui_events WHERE event_type = 'click'` is run
 - **THEN** the plan uses an index on `event_type`
 
+### Requirement: Event-to-frame links
+An event's `frame_id` SHALL be set only while it is null, and only to a frame with the event's app name and window title, and with its URL when the event has one. Events without a window title, such as `app_switch` rows, SHALL stay unlinked.
+
+Screenpipe parity: the guarded update in `write_queue.rs` (`UpdateUiEventFrameId`).
+
+#### Scenario: Capture of another window
+- **WHEN** a click in a Mail window and a frame of a Safari window are linked by the same trigger
+- **THEN** the click's `frame_id` stays null
+
 ### Requirement: Versioned migrations
 Schema changes SHALL be applied by ordered, named migrations recorded in the database, so an existing database upgrades in place on launch without data loss.
 
@@ -56,7 +67,7 @@ Schema changes SHALL be applied by ordered, named migrations recorded in the dat
 - **THEN** existing rows are preserved and no migration runs twice
 
 ### Requirement: Batched durable writes
-UI events SHALL be written in batches of at most 100 events or at most 1 second after the oldest unwritten event, each batch in one transaction. The database SHALL use write-ahead logging. Buffered events SHALL be flushed on normal quit.
+UI events SHALL be written within 1 second of the oldest unwritten event, or as soon as 100 are unwritten, with at most 100 events per transaction. The database SHALL use write-ahead logging. Buffered events SHALL be flushed on normal quit.
 
 #### Scenario: Quit with pending events
 - **WHEN** the user clicks twice and quits within 500 ms

@@ -35,11 +35,11 @@
 
 ## 5. Storage (ObserverCore)
 
-- [ ] 5.1 Implement `AppDatabase` with GRDB `DatabasePool` (WAL, busy_timeout 5 s) and named migrations creating `frames`, `frames_fts` (external content + `frames_ai/_ad/_au` triggers), `ui_events` (including `element_ancestors`), and all spec indexes; verify tests open a temp DB twice (no re-run), and compare `PRAGMA table_info` against the spec column lists
-- [ ] 5.2 Verify FTS behavior in tests: insert indexes non-empty `full_text` only, update re-indexes, delete removes from `frames_fts MATCH` results
-- [ ] 5.3 Implement `EventWriter` actor (buffer, flush at 100 events or 1 s, one transaction per flush, rows from `UIEvent.columns`, retry with 1000-event cap, `shutdown()` flush, token→rowid map of last 1000); verify tests for size/time flush, shutdown flush, and retry after a forced failure
-- [ ] 5.4 Implement `SnapshotStore` (path `snapshots/YYYY-MM-DD/<epoch_ms>_m<displayID>.jpg`) and `EventWriter.insertFrame` (flush events, insert frame, link `frame_id` for trigger tokens, delete JPEG on insert failure); verify tests for frame linking and orphan cleanup
-- [ ] 5.5 Implement ISO-8601 UTC millisecond timestamp encoding and today's-count queries for the menu; verify tests for format and lexical ordering
+- [x] 5.1 Implement `AppDatabase` with GRDB `DatabasePool` (WAL, busy_timeout 5 s) and named migrations creating `frames`, `frames_fts` (external content + `frames_ai/_ad/_au` triggers), `ui_events` (including `element_ancestors`), and all spec indexes; verify tests open a temp DB twice (no re-run), and compare `PRAGMA table_info` against the spec column lists
+- [x] 5.2 Verify FTS behavior in tests: insert indexes non-empty `full_text` only, update re-indexes, delete removes from `frames_fts MATCH` results
+- [x] 5.3 Implement `EventWriter` actor (buffer, flush at 100 events or 1 s, one transaction per flush, rows from `UIEvent.columns`, retry with 1000-event cap, `shutdown()` flush, token→rowid map of last 1000); verify tests for size/time flush, shutdown flush, and retry after a forced failure
+- [x] 5.4 Implement `SnapshotStore` (path `snapshots/YYYY-MM-DD/<epoch_ms>_m<displayID>.jpg`, UTC date) and `EventWriter.insertFrame` (flush events, insert frame, link `frame_id` for trigger tokens with screenpipe's guarded update, delete JPEG on insert failure) plus `link(tokens:toFrame:)` for debounced clicks; verify tests for frame linking, the guard, and orphan cleanup
+- [x] 5.5 Implement ISO-8601 UTC millisecond timestamp encoding and today's-count queries for the menu; verify tests for format and lexical ordering
 
 ## 6. macOS adapters (ObserverMac)
 
