@@ -9,10 +9,14 @@
 ///
 /// Backspace erases one Unicode scalar, as screenpipe pops one Rust `char`.
 ///
+/// Every emitted burst has already passed through `redact` (PII removal, `PIIRedactor.redact` by
+/// default), applied once at flush as screenpipe does, so an event from this buffer is ready to store.
+///
 /// The Recorder requests a `typing_pause` trigger for every flushed burst, and drops the
 /// event itself when typed-text recording is off.
 public struct TextBuffer: Sendable {
     public let idleTimeout: Duration
+    private let redact: @Sendable (String) -> String
 
     private struct Burst {
         var text = String.UnicodeScalarView()
@@ -24,8 +28,12 @@ public struct TextBuffer: Sendable {
     /// The open burst; never holds empty text.
     private var current: Burst?
 
-    public init(idleTimeout: Duration = .milliseconds(300)) {
+    public init(
+        idleTimeout: Duration = .milliseconds(300),
+        redact: @escaping @Sendable (String) -> String = PIIRedactor.redact
+    ) {
         self.idleTimeout = idleTimeout
+        self.redact = redact
     }
 
     /// When the open burst goes idle, or nil if nothing is buffered.
@@ -67,11 +75,11 @@ public struct TextBuffer: Sendable {
         return flush()
     }
 
-    /// Ends the burst now. Returns nil if nothing is buffered.
+    /// Ends the burst now, redacting its text. Returns nil if nothing is buffered.
     public mutating func flush() -> UIEvent? {
         guard let burst = current else { return nil }
         current = nil
-        return UIEvent(stamp: burst.stamp, context: burst.context, kind: .text(String(burst.text)))
+        return UIEvent(stamp: burst.stamp, context: burst.context, kind: .text(redact(String(burst.text))))
     }
 
     /// Drops any buffered text without emitting it (pause, lock).

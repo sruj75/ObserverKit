@@ -29,7 +29,7 @@ public actor EventWriter {
     private static let logger = Logger(subsystem: "com.neuroprod.observer", category: "storage")
 
     private let database: AppDatabase
-    private let snapshots: SnapshotStore?
+    private let snapshots: SnapshotStore
     private let sleep: Sleep
     private var pending: [PendingEvent] = []
     /// Set while the last flush failed; the timer retries, so a new event does not.
@@ -37,11 +37,11 @@ public actor EventWriter {
     private var timer: Task<Void, Never>?
     private var rowIDs = TokenRowMap(capacity: tokenCapacity)
 
-    /// `snapshots` nil: frames are stored without a snapshot (no Screen Recording). `sleep` waits
-    /// out the flush timer; tests replace it.
+    /// `snapshots` is where frame JPEGs go; a frame inserted without a JPEG (no Screen Recording)
+    /// has no snapshot. `sleep` waits out the flush timer; tests replace it.
     public init(
         database: AppDatabase,
-        snapshots: SnapshotStore?,
+        snapshots: SnapshotStore,
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) {
         self.database = database
@@ -88,13 +88,13 @@ public actor EventWriter {
         return true
     }
 
-    /// Stores a frame, with its JPEG when one is given and a `SnapshotStore` is configured, and
+    /// Stores a frame, with its JPEG when one is given (nil: no snapshot), and
     /// links the events of `tokens` to it. Pending events are written first. If the row cannot be
     /// stored, the JPEG is deleted and the error rethrown. Returns the frame's id.
     public func insertFrame(_ frame: FrameRecord, jpeg: Data? = nil, tokens: [UUID] = []) throws -> Int64 {
         let rows = flushedRows(for: tokens)
         var snapshot: URL?
-        if let jpeg, let snapshots {
+        if let jpeg {
             snapshot = try snapshots.write(jpeg: jpeg, timestamp: frame.timestamp, displayID: frame.displayID)
         }
         do {
@@ -105,7 +105,7 @@ public actor EventWriter {
                 return frameID
             }
         } catch {
-            if let snapshot { snapshots?.remove(snapshot) }
+            if let snapshot { snapshots.remove(snapshot) }
             throw error
         }
     }

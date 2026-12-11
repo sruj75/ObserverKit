@@ -241,17 +241,6 @@ import Testing
         #expect(event.columns.textContent == "[EMAIL]")
     }
 
-    @Test func typedTextRedactionKeepsToken() {
-        let event = UIEvent(stamp: stamp(0), context: context(), kind: .text("mail jane@example.com"))
-        let redacted = event.redactingText { $0.replacingOccurrences(of: "jane@example.com", with: "[EMAIL]") }
-        #expect(redacted.kind == .text("mail [EMAIL]"))
-        #expect(redacted.token == event.token)
-        #expect(redacted.columns.textLength == 12)
-
-        let move = UIEvent(stamp: stamp(0), context: context(), kind: .move(x: 1, y: 1))
-        #expect(move.redactingText { _ in "x" } == move)
-    }
-
     @Test func clipboardContentIsTruncatedTo1000Bytes() {
         let event = UIEvent.clipboard(.polled, content: String(repeating: "x", count: 5_000), context: context(), stamp: stamp(0))
         #expect(event.columns.textContent?.utf8.count == 1_000)

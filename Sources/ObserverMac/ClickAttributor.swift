@@ -29,6 +29,9 @@ public struct AttributedClick: Sendable, Equatable {
 /// - no `AXWindow` is found (the `AXWindow` attribute, else the `AXParent` chain);
 /// - `allowsClick` rejects the clicked app and window title (`AXTitle`, else `AXDescription`):
 ///   a missing or blank title, or a private-browsing title.
+///
+/// Guarantee: every click it returns passes `allowsClick` for the clicked app and window, so
+/// consumers need not check it again.
 public final class ClickAttributor: Sendable {
     /// Screenpipe's `CLICK_ATTRIBUTION_MAX_AGE`.
     public static let maxAge: Duration = .seconds(2)
@@ -40,11 +43,12 @@ public final class ClickAttributor: Sendable {
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "click")
 
     private let policy: PrivacyPolicy
-    private let ownPID: pid_t
+    /// The observer's pid, from the policy.
+    private let ownPID: pid_t?
 
-    public init(policy: PrivacyPolicy, ownPID: pid_t = ProcessInfo.processInfo.processIdentifier) {
+    public init(policy: PrivacyPolicy) {
         self.policy = policy
-        self.ownPID = ownPID
+        self.ownPID = policy.ownPID
     }
 
     /// The age limit is checked before waiting for the AX queue, not after: screenpipe's

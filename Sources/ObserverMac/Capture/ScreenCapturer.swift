@@ -5,6 +5,9 @@ import os
 @preconcurrency import ScreenCaptureKit
 
 public enum ScreenCaptureError: Error, Sendable {
+    /// ScreenCaptureKit listed no displays at all, after its retries. With Screen Recording
+    /// preflight granted, this means the grant isn't effective (screenpipe's `report_screen_enumeration`).
+    case noDisplays
     case displayNotFound(CGDirectDisplayID)
     case noFrame
     case timedOut(String)
@@ -29,6 +32,9 @@ public enum ScreenCaptureError: Error, Sendable {
 /// - The stream is recreated, never updated, when the display or the excluded set changes, and
 ///   after it stops with an error. `release()` stops it; `invalidate()` also drops the cached
 ///   filter (display reconfiguration).
+///
+/// Guarantee: the observer's and the excluded apps' windows are never drawn into any frame. It
+/// does not judge the focused window: private windows are refused by `FrameGate` before storage.
 public actor ScreenCapturer {
     /// Screenpipe's `DEFAULT_SCREENSHOT_FRAME_RATE`.
     public static let framesPerSecond: Int32 = 2
@@ -54,7 +60,6 @@ public actor ScreenCapturer {
     }
 
     private let policy: PrivacyPolicy
-    private let ownPID: pid_t
     private var prepared: Prepared?
     private var stream: SCStream?
     private var output: StreamOutput?
@@ -64,10 +69,14 @@ public actor ScreenCapturer {
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "screen")
 
-    public init(policy: PrivacyPolicy, ownPID: pid_t = ProcessInfo.processInfo.processIdentifier) {
+    /// The observer itself (`policy.ownPID`) and every running app the policy excludes are left
+    /// out of every stream and screenshot.
+    public init(policy: PrivacyPolicy) {
         self.policy = policy
-        self.ownPID = ownPID
     }
+
+    /// Whether Screen Recording preflight says granted (`CGPreflightScreenCaptureAccess`).
+    public nonisolated static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     // MARK: Display choice
 
@@ -157,6 +166,7 @@ public actor ScreenCapturer {
         prepared = nil
 
         let content = try await Self.shareableContent()
+        guard !content.displays.isEmpty else { throw ScreenCaptureError.noDisplays }
         guard let scDisplay = content.displays.first(where: { $0.displayID == display }) else {
             throw ScreenCaptureError.displayNotFound(display)
         }
@@ -220,7 +230,7 @@ public actor ScreenCapturer {
 
     /// The observer and every running app the policy excludes, so their windows aren't drawn.
     private func excludedPIDs() -> Set<pid_t> {
-        var pids: Set<pid_t> = [ownPID]
+        var pids: Set<pid_t> = [policy.ownPID ?? ProcessInfo.processInfo.processIdentifier]
         for app in NSWorkspace.shared.runningApplications {
             if let name = AppIdentity.name(pid: app.processIdentifier), !policy.shouldCaptureApp(name) {
                 pids.insert(app.processIdentifier)

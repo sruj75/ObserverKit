@@ -31,6 +31,9 @@ public struct ClipboardCapture: Sendable, Equatable {
 ///   AppKit requires for it. If the main thread doesn't answer within 2 s, the event is still
 ///   recorded without text and content reading is off for the session, as screenpipe's
 ///   `get_clipboard` does (`CLIPBOARD_MAIN_QUEUE_TIMEOUT`).
+///
+/// Guarantee: `captures` holds only changes made while the focus passed `allowsFocusEvents` and
+/// stayed the same through the read, each change once. Consumers need not check the focus again.
 public final class ClipboardMonitor: @unchecked Sendable {
     /// Screenpipe's `CLIPBOARD_POLL_INTERVAL_MS`.
     public static let pollInterval: Duration = .milliseconds(750)
@@ -107,7 +110,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
         queue.async { [self] in
             Thread.sleep(forTimeInterval: operation.readDelay.timeInterval)
             state.withLock { $0.waitingRequests -= 1 }
-            _ = capture(operation)
+            capture(operation)
         }
     }
 
@@ -121,32 +124,32 @@ public final class ClipboardMonitor: @unchecked Sendable {
             lastSeen = current
             return
         }
-        let outcome = capture(.polled)
-        if let observed = outcome.observedChangeCount {
+        if let observed = capture(.polled) {
             lastSeen = observed
         }
     }
 
-    /// Reads, checks and delivers one capture. `observedChangeCount` is the change count the read
-    /// saw, nil when nothing was read.
-    private func capture(_ operation: ClipboardOperation) -> (delivered: Bool, observedChangeCount: Int?) {
-        guard !state.withLock({ $0.stopped }) else { return (false, nil) }
+    /// Reads, checks and delivers one capture. Returns the change count the read saw, nil when
+    /// nothing was read.
+    @discardableResult
+    private func capture(_ operation: ClipboardOperation) -> Int? {
+        guard !state.withLock({ $0.stopped }) else { return nil }
         let before = focus()
-        guard policy.allowsFocusEvents(before.privacyTarget) else { return (false, nil) }
+        guard policy.allowsFocusEvents(before.privacyTarget) else { return nil }
         let wantsText = readContent
         let pasteboard = NSPasteboard.general
         guard let read = StableRead.read(
             changeCount: { pasteboard.changeCount },
             content: { wantsText ? readStringOnMain() : nil })
-        else { return (false, nil) }
-        guard focus().generation == before.generation else { return (false, read.changeCount) }
+        else { return nil }
+        guard focus().generation == before.generation else { return read.changeCount }
         // Pastes are always delivered: pasting twice is two actions.
         guard gate.admit(changeCount: operation == .paste ? nil : read.changeCount) else {
-            return (false, read.changeCount)
+            return read.changeCount
         }
         let text = read.content.flatMap { $0.isEmpty ? nil : $0 }
         continuation.yield(ClipboardCapture(operation: operation, text: text, focus: before, timestamp: Date()))
-        return (true, read.changeCount)
+        return read.changeCount
     }
 
     /// The pasteboard string, read on the main thread within `readTimeout`. A read still blocked

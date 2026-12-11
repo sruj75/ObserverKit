@@ -33,7 +33,7 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
         else { return false }
         queryLock.lock()
         defer { queryLock.unlock() }
-        return cache.isIncognito(appName: appName, title: title, now: Date(), query: Self.query) == true
+        return cache.isIncognito(appName: appName, title: title, now: .now, query: Self.query) == true
     }
 
     /// Whether Automation permission for `bundleID` is granted, without prompting.

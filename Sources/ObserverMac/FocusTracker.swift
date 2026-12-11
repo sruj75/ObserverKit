@@ -27,6 +27,9 @@ public enum FocusChange: Sendable, Equatable {
 /// Difference from screenpipe: the last app and title are updated for excluded apps too, so
 /// returning from an excluded app emits `appSwitch` as the spec requires ("each time the
 /// frontmost application changes"); screenpipe keeps the last allowed app and stays silent.
+///
+/// Guarantee: `changes` holds only apps that pass `allowsFocusEvents`. `current` describes every
+/// app, excluded ones included (without their window title), for consumers that check it themselves.
 @MainActor
 public final class FocusTracker {
     public let changes: AsyncStream<FocusChange>

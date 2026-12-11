@@ -88,6 +88,8 @@ public final class SystemState {
     private var asleep = false
     /// Whether the event tap could be created; nil before the first attempt.
     private var inputTapCreated: Bool?
+    /// The last screen enumeration found no displays while preflight said granted.
+    private var screenEnumerationEmpty = false
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var tasks: [Task<Void, Never>] = []
     private var displayCallbackRegistered = false
@@ -163,6 +165,16 @@ public final class SystemState {
         refreshPermissions()
     }
 
+    /// Records whether the last ScreenCaptureKit enumeration found displays, as screenpipe's
+    /// `report_screen_enumeration`: none while preflight says granted means the grant isn't
+    /// effective, so Screen Recording is reported lost (subject to the grace and loss cooldown)
+    /// until an enumeration finds displays again.
+    public func reportScreenEnumeration(displaysFound: Bool) {
+        guard screenEnumerationEmpty == displaysFound else { return }
+        screenEnumerationEmpty = !displaysFound
+        refreshPermissions()
+    }
+
     public func refreshPermissions() {
         let now = ContinuousClock.now
         if let until = permissionGraceUntil, now < until { return }
@@ -190,7 +202,7 @@ public final class SystemState {
         PermissionStatus(
             accessibility: AXIsProcessTrusted(),
             inputMonitoring: inputTapCreated == true || CGPreflightListenEventAccess(),
-            screenRecording: CGPreflightScreenCaptureAccess())
+            screenRecording: CGPreflightScreenCaptureAccess() && !screenEnumerationEmpty)
     }
 
     /// Asks macOS for a permission the first time (its prompt), and opens the System Settings pane

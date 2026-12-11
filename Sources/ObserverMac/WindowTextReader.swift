@@ -51,6 +51,9 @@ public enum WindowTextResult: Sendable, Equatable {
 /// so tight AX IPC doesn't starve input delivery. Skipped roles (including `AXSecureTextField`)
 /// are not entered. Text roles contribute a node; `AXGroup` and `AXWebArea` values are appended
 /// without one. The browser URL is read afterwards, for known browsers only.
+///
+/// Guarantee: no element below the window is read unless the gate allowed it, and an excluded app
+/// is never touched at all.
 public final class WindowTextReader: Sendable {
     public static let maxDepth = 35
     public static let maxNodes = 5000
