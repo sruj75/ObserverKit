@@ -121,6 +121,12 @@ public final class SystemState {
         refreshPermissions()
     }
 
+    /// Screen Recording is granted, but ScreenCaptureKit still finds no displays: the grant takes
+    /// effect only after the app restarts. The menu offers "Relaunch to apply".
+    public var screenRecordingNeedsRelaunch: Bool {
+        screenEnumerationEmpty && CGPreflightScreenCaptureAccess()
+    }
+
     public func refreshPermissions() {
         let current = Self.currentPermissions(inputTapCreated: inputTapCreated, screenEnumerationEmpty: screenEnumerationEmpty)
         guard let next = reporter.update(current, now: .now) else { return }

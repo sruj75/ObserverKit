@@ -39,4 +39,10 @@ struct ObserverSettings: Sendable {
             userPaused: defaults.bool(forKey: Key.userPaused),
             excludedApps: defaults.stringArray(forKey: Key.excludedApps) ?? PrivacyPolicy.defaultExcludedApps)
     }
+
+    /// Writes the settings the menu changes: pause and "Record typed text".
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(userPaused, forKey: Key.userPaused)
+        defaults.set(recorder.recordTypedText, forKey: Key.recordTypedText)
+    }
 }

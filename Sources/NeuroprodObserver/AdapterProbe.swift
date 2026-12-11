@@ -20,7 +20,7 @@ enum AdapterProbe {
         case "focus": focus()
         case "click": click()
         case "text": Task { await text(delay: arguments.first.flatMap(Double.init) ?? 3) }
-        case "browser": Task { await browser(request: arguments.contains("--request")) }
+        case "browser": Task { await browser() }
         default:
             log("unknown mode; use one of: \(modes.joined(separator: ", "))")
             exit(2)
@@ -119,16 +119,13 @@ enum AdapterProbe {
         exit(0)
     }
 
-    static func browser(request: Bool) async {
+    /// Reports Automation status only: the menu's private-window check row is the one place that
+    /// requests it (observer-app spec).
+    static func browser() async {
         let probe = BrowserPrivacyProbe()
         retained.append(probe)
         let browsers = probe.runningBrowsers()
         log("queryable running browsers: \(browsers.map { "\($0.browser.name)=\($0.granted ? "granted" : "not granted")" })")
-        if request {
-            for (browser, _) in browsers {
-                log("\(browser.name): requested → \(await probe.requestPermission(bundleID: browser.bundleID))")
-            }
-        }
         let tracker = FocusTracker(policy: policy)
         retained.append(tracker)
         tracker.start()

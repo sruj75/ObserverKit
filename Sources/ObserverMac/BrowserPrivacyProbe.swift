@@ -14,7 +14,7 @@ import os
 ///   callers share one `osascript` run. Answers are reused for 2 s; a failed query backs off 30 s.
 /// - The query runs `/usr/bin/osascript -e` with the catalog's script and parses its output; a
 ///   non-zero exit is a failed query. Like screenpipe, it has no timeout of its own.
-/// - `requestPermission` is the only place that may prompt; the menu calls it.
+/// - `requestPermission` is the only place that may prompt; only the menu calls it.
 public final class BrowserPrivacyProbe: @unchecked Sendable {
     private let queryLock = NSLock()
     private var cache = BrowserIncognitoCache()
@@ -46,24 +46,42 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
     }
 
     /// The running browsers that can be queried, each with whether Automation permission is
-    /// granted, for the menu's private-window check row.
+    /// granted, for the menu's private-window check row. Asks macOS every time (no prompt), so the
+    /// row shows a grant or revoke made in System Settings, and records the answer for the frame
+    /// gate. Talks to each browser, so call it off the main thread.
     public func runningBrowsers() -> [(browser: BrowserAutomationTarget, granted: Bool)] {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
         return BrowserAutomationTarget.all
             .filter { $0.appleScriptName != nil && running.contains($0.bundleID.lowercased()) }
-            .map { ($0, isGranted(bundleID: $0.bundleID)) }
+            .map { browser in
+                let granted = Self.determinePermission(bundleID: browser.bundleID, ask: false) == noErr
+                permissions.withLock { $0.record(browser.bundleID, granted: granted, now: .now) }
+                return (browser, granted)
+            }
+    }
+
+    /// What `requestPermission` got.
+    public enum RequestOutcome: Sendable, Equatable {
+        case granted
+        /// Not granted now: the user declined the prompt, or the browser isn't running.
+        case notGranted
+        /// Denied before, so macOS shows no prompt; only System Settings can change it.
+        case deniedEarlier
     }
 
     /// Asks macOS for Automation permission for `bundleID`, showing its prompt if the user hasn't
     /// answered yet. Blocks while the prompt is up, so it runs off the main thread. The browser
-    /// must be running.
-    public func requestPermission(bundleID: String) async -> Bool {
-        let status = await DispatchQueue.global(qos: .userInitiated).perform {
-            Self.determinePermission(bundleID: bundleID, ask: true)
+    /// must be running. Only the menu's private-window check row calls this.
+    public func requestPermission(bundleID: String) async -> RequestOutcome {
+        let outcome = await DispatchQueue.global(qos: .userInitiated).perform { () -> RequestOutcome in
+            let current = Self.determinePermission(bundleID: bundleID, ask: false)
+            if current == noErr { return .granted }
+            if current == OSStatus(errAEEventNotPermitted) { return .deniedEarlier }
+            guard current == OSStatus(errAEEventWouldRequireUserConsent) else { return .notGranted }
+            return Self.determinePermission(bundleID: bundleID, ask: true) == noErr ? .granted : .notGranted
         }
-        let granted = status == noErr
-        permissions.withLock { $0.record(bundleID, granted: granted, now: .now) }
-        return granted
+        permissions.withLock { $0.record(bundleID, granted: outcome == .granted, now: .now) }
+        return outcome
     }
 
     /// `AEDeterminePermissionToAutomateTarget` for any event to the app with `bundleID`:
