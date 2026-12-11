@@ -16,6 +16,15 @@ public enum Permission: String, Sendable, CaseIterable {
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!
     }
 
+    /// The name System Settings uses.
+    public var displayName: String {
+        switch self {
+        case .accessibility: "Accessibility"
+        case .inputMonitoring: "Input Monitoring"
+        case .screenRecording: "Screen Recording"
+        }
+    }
+
     /// The Automation pane, for the browser private-window check.
     public static let automationSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
 }

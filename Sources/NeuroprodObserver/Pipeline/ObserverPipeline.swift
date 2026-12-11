@@ -14,12 +14,18 @@ import os
 /// - `shutdown()` stops input observation (tap, focus observers, clipboard poll, system
 ///   notifications), drains what they already delivered, writes the open typing burst, stops the
 ///   capture loop, and flushes `EventWriter` last.
+/// - The menu reads its state here and is told through `onStateChange` when pause, "Record typed
+///   text" or the permissions change.
 @MainActor
 final class ObserverPipeline {
-    let settings: ObserverSettings
+    private(set) var settings: ObserverSettings
     let policy: PrivacyPolicy
     let systemState: SystemState
+    let database: AppDatabase
     let writer: EventWriter
+    /// Shared by the frame gate and the menu's private-window check row, so a grant given from the
+    /// menu is used by the next capture.
+    let browserProbe: BrowserPrivacyProbe
     let recorder: Recorder
     let engine: CaptureEngine
     private let focusTracker: FocusTracker
@@ -30,6 +36,8 @@ final class ObserverPipeline {
     private var accessibilityGranted: Bool
     private var recordingInputs = false
     private var stopping = false
+    /// Called after pause, "Record typed text" or the permissions change.
+    var onStateChange: (() -> Void)?
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "pipeline")
 
@@ -41,8 +49,12 @@ final class ObserverPipeline {
         self.systemState = systemState
         accessibilityGranted = systemState.permissions.accessibility
 
-        let writer = EventWriter(database: try AppDatabase.open(), snapshots: SnapshotStore())
+        let database = try AppDatabase.open()
+        self.database = database
+        let writer = EventWriter(database: database, snapshots: SnapshotStore())
         self.writer = writer
+        let browserProbe = BrowserPrivacyProbe()
+        self.browserProbe = browserProbe
         let focusTracker = FocusTracker(policy: policy)
         self.focusTracker = focusTracker
         let focus: @Sendable () -> FocusSnapshot = { focusTracker.current }
@@ -58,7 +70,7 @@ final class ObserverPipeline {
             capturer: ScreenCapturer(policy: policy),
             recognizer: TextRecognizer(),
             writer: writer,
-            gate: FrameGate(policy: policy, probe: BrowserPrivacyProbe()),
+            gate: FrameGate(policy: policy, probe: browserProbe),
             signals: signals,
             focus: focus,
             reportScreenEnumeration: { found in
@@ -125,8 +137,18 @@ final class ObserverPipeline {
     }
 
     func setUserPaused(_ paused: Bool) async {
-        UserDefaults.standard.set(paused, forKey: ObserverSettings.Key.userPaused)
+        settings.userPaused = paused
+        settings.save()
+        onStateChange?()
         await recorder.setUserPaused(paused)
+    }
+
+    /// Takes effect at the next burst flush: a burst open when it is turned off is not written.
+    func setRecordTypedText(_ enabled: Bool) async {
+        settings.recorder.recordTypedText = enabled
+        settings.save()
+        onStateChange?()
+        await recorder.setRecordTypedText(enabled)
     }
 
     // MARK: System events
@@ -149,6 +171,7 @@ final class ObserverPipeline {
                 startTapIfPossible()
             }
             accessibilityGranted = permissions.accessibility
+            onStateChange?()
         }
     }
 
