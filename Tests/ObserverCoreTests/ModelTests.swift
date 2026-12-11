@@ -32,6 +32,17 @@ import Testing
 }
 
 @Suite struct TruncationTests {
+    @Test func prefixKeepsCharacterBoundariesWithoutAMarker() {
+        #expect("héllo".prefixUTF8(maxBytes: 2) == "h")
+        #expect("héllo".prefixUTF8(maxBytes: 3) == "hé")
+        #expect("abc".prefixUTF8(maxBytes: 3) == "abc")
+        #expect("abc".prefixUTF8(maxBytes: 0) == "")
+    }
+
+    @Test func truncateBelowTheMarkerLengthKeepsOnlyTheMarker() {
+        #expect("hello".truncatedUTF8(maxBytes: 2) == "...")
+    }
+
     /// screenpipe `test_truncate`.
     @Test func truncateMatchesScreenpipe() {
         #expect("hello".truncatedUTF8(maxBytes: 10) == "hello")

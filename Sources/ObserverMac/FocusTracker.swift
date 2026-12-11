@@ -19,14 +19,10 @@ public enum FocusChange: Sendable, Equatable {
 ///   focused-window, focused-element and title changes. It is re-attached when the focused pid
 ///   changes, and removed before re-attaching and on `stop()`: leaked observers make Chromium
 ///   apps replay buffered keystrokes.
-/// - Each refresh publishes a `FocusSnapshot`. For an app the policy allows, it emits `appSwitch`
-///   when the app changed and `windowFocus` when the app or the window title changed, with the
-///   focused element's context. The title of an excluded app is never read.
-/// - Without Accessibility, only `appSwitch` is emitted (the partial-permission rule).
-///
-/// Difference from screenpipe: the last app and title are updated for excluded apps too, so
-/// returning from an excluded app emits `appSwitch` as the spec requires ("each time the
-/// frontmost application changes"); screenpipe keeps the last allowed app and stays silent.
+/// - Each refresh publishes a `FocusSnapshot`. `FocusTransitions` decides whether it emits
+///   `appSwitch` and `windowFocus` (including the partial-permission rule and the excluded-app
+///   difference from screenpipe); each carries the focused element's context. The title of an
+///   excluded app is never read.
 ///
 /// Guarantee: `changes` holds only apps that pass `allowsFocusEvents`. `current` describes every
 /// app, excluded ones included (without their window title), for consumers that check it themselves.
@@ -42,9 +38,7 @@ public final class FocusTracker {
     private var observedApp: AXElement?
     private var observedPID: pid_t?
 
-    private var lastApp: String?
-    private var lastPID: pid_t?
-    private var lastTitle: String?
+    private var transitions = FocusTransitions()
 
     private var refreshRunning = false
     private var refreshAgain = false
@@ -151,18 +145,14 @@ public final class FocusTracker {
                                windowTitle: title, windowIdentifier: identifier)
         }
 
-        let appChanged = name != lastApp || pid != lastPID
-        let titleChanged = title != lastTitle
-        lastApp = name
-        lastPID = pid
-        lastTitle = title
-        guard allowed, let name, let pid else { return }
+        let emits = transitions.update(appName: name, pid: pid, title: title, allowed: allowed, trusted: trusted)
+        guard let name, let pid else { return }
 
-        if appChanged {
+        if emits.appSwitch {
             let element = trusted ? await Self.focusedElement(hint: hint) : nil
             continuation.yield(.appSwitch(name: name, pid: pid, element: element, timestamp: timestamp))
         }
-        if trusted, appChanged || titleChanged {
+        if emits.windowFocus {
             let element = await Self.focusedElement(hint: hint)
             continuation.yield(.windowFocus(app: name, title: title, element: element, timestamp: timestamp))
         }
@@ -176,7 +166,7 @@ public final class FocusTracker {
         if trusted {
             let pid = await withCheckedContinuation { (continuation: CheckedContinuation<pid_t?, Never>) in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    let app = AXElement.systemWide.withTimeout().element(kAXFocusedApplicationAttribute)
+                    let app = AXElement.systemWide().element(kAXFocusedApplicationAttribute)
                     continuation.resume(returning: app?.pid)
                 }
             }
@@ -191,8 +181,7 @@ public final class FocusTracker {
     nonisolated static func focusedWindowIdentity(pid: pid_t) async -> (String?, String?) {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                let app = AXElement.application(pid).withTimeout()
-                guard let window = app.element(kAXFocusedWindowAttribute)?.withTimeout() else {
+                guard let window = AXElement.application(pid).element(kAXFocusedWindowAttribute) else {
                     continuation.resume(returning: (nil, nil))
                     return
                 }
@@ -217,7 +206,7 @@ public final class FocusTracker {
             retryAttach(pid: pid)
             return
         }
-        let app = AXElement.application(pid).withTimeout()
+        let app = AXElement.application(pid)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         let added = Self.notifications.filter {
             AXObserverAddNotification(created, app.ref, $0 as CFString, refcon) == .success
@@ -280,7 +269,7 @@ private func observerCallback(
 /// then PII-redacted). No description or ancestors. A password field keeps role and bounds only.
 enum FocusedElementReader {
     static func context(hint: AXElement?) -> ElementContext? {
-        guard let element = (hint ?? AXElement.systemWide.element(kAXFocusedUIElementAttribute))?.withTimeout(),
+        guard let element = hint ?? AXElement.systemWide().element(kAXFocusedUIElementAttribute),
               let role = element.role
         else { return nil }
         let bounds = element.bounds

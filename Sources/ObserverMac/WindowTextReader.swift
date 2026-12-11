@@ -82,12 +82,12 @@ public final class WindowTextReader: Sendable {
         guard policy.shouldCaptureApp(appName) else {
             return .skipped(PrivacyTarget(appName: appName, pid: pid))
         }
-        let app = AXElement.application(pid).withTimeout(AXElement.walkTimeout)
+        let app = AXElement.application(pid, timeout: AXElement.walkTimeout)
         let walked = !AXRules.isUnwalkedApp(appName)
         if walked {
             EnhancedAccessibility.ensure(app: app, pid: pid)
         }
-        guard let window = focusedWindow(of: app)?.withTimeout(AXElement.walkTimeout) else { return .notFound }
+        guard let window = focusedWindow(of: app) else { return .notFound }
 
         var result = WindowText(
             appName: appName, pid: pid,
@@ -99,9 +99,7 @@ public final class WindowTextReader: Sendable {
         guard walked else { return .text(result) }
 
         var walk = Walk(start: .now)
-        // Screenpipe matches on the process name; a rebranded display name ("Grok Build" for
-        // Cursor) would otherwise lose the terminal handling.
-        if VSCodeRules.isVSCodeLike(appName) || AppIdentity.processName(pid: pid).map(VSCodeRules.isVSCodeLike) == true {
+        if VSCodeRules.isVSCodeLike(appName: appName, processName: AppIdentity.processName(pid: pid)) {
             walk.maxDepth = max(walk.maxDepth, VSCodeRules.maxDepth)
             // The window title keeps naming the last editor file while the terminal is focused.
             if let name = terminalWindowName(app: app) {
@@ -113,7 +111,7 @@ public final class WindowTextReader: Sendable {
         }
         walk.visit(window, depth: 0)
         result.nodes = walk.nodes
-        result.text = AXRules.cutUTF8(walk.text, maxBytes: AXRules.maxWalkTextBytes)
+        result.text = walk.text.prefixUTF8(maxBytes: AXRules.maxWalkTextBytes)
         result.truncation = walk.truncation
         if BrowserURLRules.isKnownBrowser(appName) {
             result.browserURL = BrowserURLReader.url(of: window)
@@ -126,7 +124,7 @@ public final class WindowTextReader: Sendable {
         guard let focused = app.element(kAXFocusedUIElementAttribute) else { return nil }
         return VSCodeRules.terminalWindowName(
             focused: focused,
-            role: { $0.withTimeout(AXElement.walkTimeout).role },
+            role: \.role,
             parent: { $0.parent },
             description: { $0.string(kAXDescriptionAttribute) },
             title: { $0.string(kAXTitleAttribute) })
@@ -180,7 +178,6 @@ public final class WindowTextReader: Sendable {
             if nodeCount.isMultiple(of: WindowTextReader.yieldInterval) {
                 sched_yield()
             }
-            element.withTimeout(AXElement.walkTimeout)
             // One round trip for role, value, title and description; a failed read skips the subtree.
             guard let values = element.batch(WindowTextReader.nodeAttributes),
                   let role = AXElement.string(from: values[0])

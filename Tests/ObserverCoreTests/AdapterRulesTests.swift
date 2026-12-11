@@ -41,12 +41,6 @@ import Testing
         #expect(AXRules.nodeText(role: "AXHeading", value: nil, title: "Intro", description: "x") == "Intro")
     }
 
-    @Test func cutUTF8KeepsCharacterBoundaries() {
-        #expect(AXRules.cutUTF8("héllo", maxBytes: 2) == "h")
-        #expect(AXRules.cutUTF8("héllo", maxBytes: 3) == "hé")
-        #expect(AXRules.cutUTF8("abc", maxBytes: 3) == "abc")
-    }
-
     @Test func unwalkedApps() {
         // apple_screenshot_ui_is_excluded_from_walks, and loginwindow from the excluded list
         #expect(AXRules.isUnwalkedApp("screencaptureui"))

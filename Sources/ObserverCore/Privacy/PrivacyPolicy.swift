@@ -55,8 +55,7 @@ public struct PrivacyPolicy: Sendable {
     /// unknown (screenpipe's `MissingAppName`, and its default `InputFocus` is not allowed).
     public func shouldCaptureApp(_ appName: String?) -> Bool {
         guard let appName, !appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        let lower = appName.lowercased()
-        return !excludedApps.contains { lower.contains($0) }
+        return !AppNameMatch.containsAny(appName, of: excludedApps)
     }
 
     /// Screenpipe's focus gate (`InputFocus.allowed`): whether `app_switch`, `window_focus`, `text`,

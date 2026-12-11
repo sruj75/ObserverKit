@@ -27,10 +27,8 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
     /// Screenpipe's `macos_automation_target_for_app`: the app name equals an alias, or starts with
     /// one followed by a space ("Microsoft Edge Helper"), case-insensitively.
     public static func target(forAppName appName: String?) -> BrowserAutomationTarget? {
-        guard let lower = appName?.lowercased() else { return nil }
-        return all.first { target in
-            target.aliases.contains { lower == $0 || lower.hasPrefix($0 + " ") }
-        }
+        guard let appName else { return nil }
+        return all.first { AppNameMatch.isNamed(appName, anyOf: $0.aliases) }
     }
 
     /// Screenpipe's `query_incognito_titles` script, for `osascript -e`: the names of every

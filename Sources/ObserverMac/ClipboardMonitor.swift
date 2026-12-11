@@ -51,7 +51,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
 
     /// Read and written only on `queue`.
     private var gate: ClipboardGate
-    private var lastSeen: Int
+    private var watermark: ClipboardPollWatermark
 
     private struct State {
         var poller: Task<Void, Never>?
@@ -71,14 +71,14 @@ public final class ClipboardMonitor: @unchecked Sendable {
         (captures, continuation) = AsyncStream.makeStream(of: ClipboardCapture.self)
         let count = NSPasteboard.general.changeCount
         gate = ClipboardGate(initialChangeCount: count)
-        lastSeen = count
+        watermark = ClipboardPollWatermark(seed: count)
         state = OSAllocatedUnfairLock(initialState: State())
     }
 
     /// Starts the poll. The gate was seeded at init, so content copied before is never recorded.
     public func start() {
         let task = Task { [self] in
-            await onQueue { [self] in lastSeen = NSPasteboard.general.changeCount }
+            await onQueue { [self] in watermark.reseed(NSPasteboard.general.changeCount) }
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.pollInterval)
                 guard !Task.isCancelled else { break }
@@ -116,17 +116,12 @@ public final class ClipboardMonitor: @unchecked Sendable {
 
     // MARK: On `queue`
 
-    /// Screenpipe's `run_clipboard_poller` tick.
+    /// Screenpipe's `run_clipboard_poller` tick; `ClipboardPollWatermark` decides.
     private func poll() {
         let current = NSPasteboard.general.changeCount
-        guard current != lastSeen else { return }
-        guard policy.allowsFocusEvents(focus().privacyTarget) else {
-            lastSeen = current
-            return
-        }
-        if let observed = capture(.polled) {
-            lastSeen = observed
-        }
+        let allowed = policy.allowsFocusEvents(focus().privacyTarget)
+        guard watermark.shouldRead(changeCount: current, focusAllowed: allowed) else { return }
+        watermark.didRead(observed: capture(.polled))
     }
 
     /// Reads, checks and delivers one capture. Returns the change count the read saw, nil when

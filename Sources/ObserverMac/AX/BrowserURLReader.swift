@@ -10,13 +10,16 @@ import ObserverCore
 /// Screenpipe's Arc-only AppleScript tier is not ported: it needs its own Automation grant, and
 /// tier 2 already covers Arc.
 enum BrowserURLReader {
+    /// Every read below the window is capped at `AXElement.metadataTimeout` (screenpipe's
+    /// `find_url_in_children`), also when the window comes from a walk.
     static func url(of window: AXElement) -> String? {
+        let window = window.withTimeout(AXElement.metadataTimeout)
         if let document = window.string(AXAttribute.document), BrowserURLRules.isHTTPURL(document) {
             return document
         }
         let webArea = AXTreeSearch.firstWebAreaURL(
             from: window,
-            role: { $0.withTimeout().role },
+            role: \.role,
             url: { AXElement.urlString(from: $0.value(AXAttribute.url)) },
             children: \.children
         )
@@ -25,7 +28,7 @@ enum BrowserURLReader {
         }
         return AXTreeSearch.addressBarURL(
             from: window,
-            role: { $0.withTimeout().role },
+            role: \.role,
             value: { $0.string(kAXValueAttribute) },
             children: \.children
         )

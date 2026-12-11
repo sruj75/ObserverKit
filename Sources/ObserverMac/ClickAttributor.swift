@@ -71,12 +71,12 @@ public final class ClickAttributor: Sendable {
         if isBrowser {
             // Firefox starts its full accessibility provider when AXRole is read on the app
             // (Mozilla bug 1845364).
-            _ = AXElement.application(pid).withTimeout().role
+            _ = AXElement.application(pid).role
         }
 
         let hit: AXElement
         let elementHit: Bool
-        if let element = AXElement.systemWide.element(at: input.x, input.y) {
+        if let element = AXElement.systemWide().element(at: input.x, input.y) {
             (hit, elementHit) = (element, true)
         } else if isBrowser, let window = receiverWindow(of: input) {
             // Safari can report hit-testing as unsupported while exposing its windows.
@@ -85,10 +85,8 @@ public final class ClickAttributor: Sendable {
             return Self.drop("hit-test failed", input)
         }
         guard isClickTarget(hit, pid: pid) else { return Self.drop("element belongs to pid \(hit.pid ?? -1)", input) }
-        hit.withTimeout()
 
         guard let window = clickedWindow(of: hit, pid: pid) else { return Self.drop("no AXWindow above \(hit.role ?? "?")", input) }
-        window.withTimeout()
         let rawTitle = Self.title(of: window)
         let target = PrivacyTarget(appName: appName, pid: pid, windowTitle: rawTitle)
         guard policy.allowsClick(target), let windowTitle = rawTitle else {
@@ -126,9 +124,8 @@ public final class ClickAttributor: Sendable {
     /// mouse-down's receiver window.
     private func receiverWindow(of input: RawInput) -> AXElement? {
         guard let wanted = input.receiverWindowID else { return nil }
-        let app = AXElement.application(input.targetPID).withTimeout()
-        return app.elements(kAXWindowsAttribute).first { window in
-            window.withTimeout().windowID == wanted && isClickTarget(window, pid: input.targetPID)
+        return AXElement.application(input.targetPID).elements(kAXWindowsAttribute).first { window in
+            window.windowID == wanted && isClickTarget(window, pid: input.targetPID)
         }
     }
 
@@ -142,7 +139,6 @@ public final class ClickAttributor: Sendable {
         var current: AXElement? = element
         while let node = current, !seen.contains(node) {
             seen.append(node)
-            node.withTimeout()
             guard isClickTarget(node, pid: pid) else { return nil }
             if node.role == kAXWindowRole { return node }
             current = node.parent
@@ -166,7 +162,7 @@ public final class ClickAttributor: Sendable {
             role: { $0.role },
             label: { AXRules.label(title: $0.string(kAXTitleAttribute), value: $0.string(kAXValueAttribute),
                                    description: $0.string(kAXDescriptionAttribute)) },
-            bounds: { $0.withTimeout().bounds },
+            bounds: \.bounds,
             children: \.children
         ) {
             role = match.role
@@ -192,7 +188,6 @@ public final class ClickAttributor: Sendable {
         var chain: [AncestorHop] = []
         var current = element.parent
         while let node = current, chain.count < ElementContext.maxAncestorHops, ContinuousClock.now - start < ancestorBudget {
-            node.withTimeout()
             guard let role = node.role else { break }
             chain.append(AncestorHop(role: role, name: node.string(kAXTitleAttribute) ?? node.string(kAXDescriptionAttribute)))
             if role == kAXWindowRole { break }
