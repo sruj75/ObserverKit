@@ -102,7 +102,7 @@ enum AdapterProbe {
         }
         let started = ContinuousClock.now
         let gate = FrameGate(policy: policy, probe: BrowserPrivacyProbe())
-        let result = await WindowTextReader(policy: policy).read(pid: app.processIdentifier, appName: name) { gate.allows($0) }
+        let result = await WindowTextReader(policy: policy).read(pid: app.processIdentifier, appName: name) { gate.allowsBlocking($0) }
         log("walk took \(ContinuousClock.now - started)")
         switch result {
         case .text(let window):

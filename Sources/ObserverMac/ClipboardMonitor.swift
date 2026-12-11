@@ -168,12 +168,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
     }
 
     private func onQueue(_ work: @escaping @Sendable () -> Void) async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            queue.async {
-                work()
-                continuation.resume()
-            }
-        }
+        await queue.perform(work)
     }
 }
 

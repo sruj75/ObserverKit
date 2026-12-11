@@ -5,10 +5,12 @@ import os
 
 /// Builds the recording pipeline and runs its lifecycle (task 7.3).
 ///
-/// - `start()` starts each subsystem its permission allows. Focus tracking and the clipboard poll
-///   need none. The event tap needs Input Monitoring and is created again when `SystemState`'s 3 s
-///   re-check reports it granted. Accessibility granted later re-attaches focus observation. Window
-///   text and screenshots are checked per capture.
+/// - `start()` starts system state and the capture loop. UI event recording (focus tracking, the
+///   clipboard poll, the event tap) starts only with Accessibility, as screenpipe's
+///   `start_internal`: without it no event can be attributed to an app or window. It starts when
+///   `SystemState`'s 3 s re-check reports Accessibility granted. The event tap also needs Input
+///   Monitoring and is created again when the re-check reports it; without it focus and clipboard
+///   events are still recorded (screenpipe's reduced mode).
 /// - `shutdown()` stops input observation (tap, focus observers, clipboard poll, system
 ///   notifications), drains what they already delivered, writes the open typing burst, stops the
 ///   capture loop, and flushes `EventWriter` last.
@@ -26,6 +28,7 @@ final class ObserverPipeline {
     private var tapTask: Task<Void, Never>?
     private var tasks: [Task<Void, Never>] = []
     private var accessibilityGranted: Bool
+    private var recordingInputs = false
     private var stopping = false
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "pipeline")
@@ -67,17 +70,29 @@ final class ObserverPipeline {
 
     func start() {
         systemState.start()
-        focusTracker.start()
-        clipboard?.start()
-        startTapIfPossible()
-        let (engine, recorder, focusTracker) = (engine, recorder, focusTracker)
+        let engine = engine
         Task { await engine.start() }
-
         tasks.append(Task { [weak self, systemState] in
             for await event in systemState.events {
                 await self?.handle(event)
             }
         })
+        if accessibilityGranted {
+            startRecordingInputs()
+        } else {
+            Self.logger.error("Accessibility not granted; UI event recording waits for it")
+        }
+        Self.logger.info("started; permissions \(String(describing: self.systemState.permissions), privacy: .public)")
+    }
+
+    /// Focus tracking, the clipboard poll and the event tap, once Accessibility is granted.
+    private func startRecordingInputs() {
+        guard !recordingInputs, !stopping else { return }
+        recordingInputs = true
+        focusTracker.start()
+        clipboard?.start()
+        startTapIfPossible()
+        let (recorder, focusTracker) = (recorder, focusTracker)
         tasks.append(Task {
             for await change in focusTracker.changes {
                 await recorder.consume(change)
@@ -90,7 +105,6 @@ final class ObserverPipeline {
                 }
             })
         }
-        Self.logger.info("started; permissions \(String(describing: self.systemState.permissions), privacy: .public)")
     }
 
     /// Stops input observation before flushing, so nothing is lost or left installed.
@@ -125,11 +139,14 @@ final class ObserverPipeline {
             await engine.streamInvalidated()
         case .permissionsChanged(let permissions):
             Self.logger.info("permissions \(String(describing: permissions), privacy: .public)")
-            if permissions.inputMonitoring && tap == nil {
-                startTapIfPossible()
-            }
-            if permissions.accessibility && !accessibilityGranted {
+            if permissions.accessibility && !recordingInputs {
+                startRecordingInputs()
+            } else if permissions.accessibility && !accessibilityGranted {
+                // Granted again after a revoke: re-attach focus observation.
                 focusTracker.accessibilityChanged()
+            }
+            if recordingInputs && permissions.inputMonitoring && tap == nil {
+                startTapIfPossible()
             }
             accessibilityGranted = permissions.accessibility
         }

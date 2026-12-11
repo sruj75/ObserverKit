@@ -22,24 +22,3 @@ final class RecordingSignals: Sendable {
         state.withLock { $0 = State(isRecording: isRecording, lastKeyDownAt: lastKeyDownAt) }
     }
 }
-
-/// Runs `work`, giving up after `limit`: nil on timeout or error. The work is abandoned, not
-/// cancelled, because ScreenCaptureKit and AX calls ignore cancellation; callers make sure a late
-/// result has no effect.
-func withDeadline<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async throws -> T) async -> T? {
-    let finished = OSAllocatedUnfairLock(initialState: false)
-    let claim: @Sendable () -> Bool = { finished.withLock { done in defer { done = true }; return !done } }
-    return await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
-        let timer = Task {
-            try? await Task.sleep(for: limit)
-            if claim() { continuation.resume(returning: nil) }
-        }
-        Task {
-            let value = try? await work()
-            if claim() {
-                timer.cancel()
-                continuation.resume(returning: value)
-            }
-        }
-    }
-}

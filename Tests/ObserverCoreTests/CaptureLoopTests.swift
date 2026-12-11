@@ -95,7 +95,7 @@ import Testing
     @Test func capturedFrameBecomesTheReference() {
         var loop = CaptureLoop(now: at(0))
         let screen = TestImage.textPattern(64, 64, seed: 1)
-        _ = loop.screenshotTaken(screen, display: 1, sequence: nil, now: at(100))
+        _ = loop.screenshotTaken(screen, display: 1, focusedPID: 7, sequence: nil, now: at(100))
         #expect(next(&loop, 3000) == .visualCheck)
         #expect(loop.visualCheck(screen, now: at(3000)) == .none)
     }
@@ -103,16 +103,38 @@ import Testing
     @Test func displayChangeClearsTheReference() {
         var loop = CaptureLoop(now: at(0))
         let screen = TestImage.textPattern(64, 64, seed: 1)
-        _ = loop.screenshotTaken(screen, display: 1, sequence: nil, now: at(100))
-        _ = loop.screenshotTaken(nil, display: 2, sequence: nil, now: at(200))
+        _ = loop.screenshotTaken(screen, display: 1, focusedPID: 7, sequence: nil, now: at(100))
+        _ = loop.screenshotTaken(nil, display: 2, focusedPID: 7, sequence: nil, now: at(200))
         #expect(next(&loop, 3000) == .visualCheck)
         #expect(loop.visualCheck(screen, now: at(3000)) == .capture(TriggerRequest(.visualChange)))
     }
 
     @Test func frozenStreamIsRebuilt() {
         var loop = CaptureLoop(now: at(0))
-        let rebuilds = [0, 3999, 4000].map { loop.screenshotTaken(nil, display: 1, sequence: 5, now: at($0)) }
+        let rebuilds = [0, 3999, 4000].map { loop.screenshotTaken(nil, display: 1, focusedPID: 7, sequence: 5, now: at($0)) }
         #expect(rebuilds == [false, false, true])
+    }
+
+    // MARK: Screenshot plan
+
+    @Test func firstScreenshotSettlesAndTakesFreshPixels() {
+        let loop = CaptureLoop(now: at(0))
+        #expect(loop.screenshotPlan(trigger: .typingPause, focusedPID: 7) == .init(settle: true, fresh: true))
+    }
+
+    @Test func sameAppUsesTheStreamUnlessTheTriggerNeedsFreshPixels() {
+        var loop = CaptureLoop(now: at(0))
+        _ = loop.screenshotTaken(nil, display: 1, focusedPID: 7, sequence: nil, now: at(100))
+        #expect(loop.screenshotPlan(trigger: .typingPause, focusedPID: 7) == .init(settle: false, fresh: false))
+        #expect(loop.screenshotPlan(trigger: .idle, focusedPID: 7) == .init(settle: false, fresh: false))
+        #expect(loop.screenshotPlan(trigger: .click, focusedPID: 7) == .init(settle: false, fresh: true))
+        #expect(loop.screenshotPlan(trigger: .appSwitch, focusedPID: 7) == .init(settle: false, fresh: true))
+    }
+
+    @Test func appChangeSinceTheLastScreenshotSettles() {
+        var loop = CaptureLoop(now: at(0))
+        _ = loop.screenshotTaken(nil, display: 1, focusedPID: 7, sequence: nil, now: at(100))
+        #expect(loop.screenshotPlan(trigger: .scrollStop, focusedPID: 8) == .init(settle: true, fresh: true))
     }
 
     // MARK: Finishing attempts
@@ -194,7 +216,7 @@ extension CaptureLoop {
         image.withFrame { visualCheck($0, now: now) }
     }
 
-    mutating func screenshotTaken(_ image: TestImage, display: UInt32, sequence: UInt64?, now: ContinuousClock.Instant) -> Bool {
-        image.withFrame { screenshotTaken($0, display: display, sequence: sequence, now: now) }
+    mutating func screenshotTaken(_ image: TestImage, display: UInt32, focusedPID: Int32?, sequence: UInt64?, now: ContinuousClock.Instant) -> Bool {
+        image.withFrame { screenshotTaken($0, display: display, focusedPID: focusedPID, sequence: sequence, now: now) }
     }
 }

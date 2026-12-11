@@ -14,6 +14,13 @@ import os
 /// recording gate and `FrameGate` → insert the frame and link its events. Screenpipe takes the
 /// screenshot before the walk; tasks.md orders the text first so a deduped capture costs no
 /// screenshot. Without Screen Recording frames are stored without a snapshot or OCR.
+///
+/// Without Accessibility every capture fails, as screenpipe's macOS screenshot refuses to run
+/// without the window masks Accessibility provides.
+///
+/// A capture past `CaptureLoop.operationTimeout` is abandoned, as `tokio::timeout` drops
+/// `do_capture`: `captureID` moves on, and the capture checks it after every await, so it stops
+/// at the next one without touching the loop, the stream or the database.
 actor CaptureEngine {
     struct Dependencies: Sendable {
         let reader: WindowTextReader
@@ -31,11 +38,8 @@ actor CaptureEngine {
     private let deps: Dependencies
     private var loop = CaptureLoop(now: .now)
     private var task: Task<Void, Never>?
-    /// The focused pid when the last screenshot was taken (screenpipe's `last_screenshot_focus_pid`).
-    private var lastScreenshotPID: Int32?
-    /// Increments per capture and on a timeout, so an abandoned capture can't write.
+    /// Increments per capture, on a timeout, a closed gate and stop, so an abandoned capture stops.
     private var captureID: UInt64 = 0
-    private var enumerationFoundDisplays = true
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "capture")
 
@@ -55,8 +59,9 @@ actor CaptureEngine {
     func stop() async {
         guard let task else { return }
         self.task = nil
+        captureID &+= 1
         task.cancel()
-        _ = await withDeadline(.seconds(2)) { await task.value }
+        _ = try? await withDeadline(.seconds(2)) { await task.value }
         await deps.capturer.release()
     }
 
@@ -94,7 +99,7 @@ actor CaptureEngine {
     }
 
     private func pass() async {
-        var step = loop.next(now: .now, lastKeyDownAt: deps.signals.lastKeyDownAt, canProbe: ScreenCapturer.hasPermission)
+        var step = loop.next(now: .now, lastKeyDownAt: deps.signals.lastKeyDownAt, canProbe: Self.canScreenshot)
         if step == .visualCheck {
             step = await visualCheck()
         }
@@ -114,7 +119,7 @@ actor CaptureEngine {
         let capturer = deps.capturer
         let display = await capturer.currentDisplay ?? ScreenCapturer.display(for: nil)
         let frame: CapturedFrame? = if let display {
-            await withDeadline(VisualChangeProbe.probeTimeout) { try await capturer.latestFrame(display: display) }
+            try? await withDeadline(VisualChangeProbe.probeTimeout) { try await capturer.latestFrame(display: display) }
         } else {
             nil
         }
@@ -128,7 +133,7 @@ actor CaptureEngine {
     private func run(_ request: TriggerRequest) async {
         captureID &+= 1
         let id = captureID
-        let outcome = await withDeadline(CaptureLoop.operationTimeout) { await self.capture(request, id: id) }
+        let outcome = try? await withDeadline(CaptureLoop.operationTimeout) { await self.capture(request, id: id) }
         if outcome == nil {
             Self.logger.warning("capture timed out (trigger \(request.trigger.rawValue, privacy: .public))")
             captureID &+= 1
@@ -155,28 +160,35 @@ actor CaptureEngine {
 
     // MARK: Capture
 
+    /// Screenpipe's macOS screenshots need Screen Recording and, for the window masks, Accessibility.
+    private static var canScreenshot: Bool { ScreenCapturer.hasPermission && AXIsProcessTrusted() }
+
     private func capture(_ request: TriggerRequest, id: UInt64) async -> CaptureLoop.Outcome {
+        guard AXIsProcessTrusted() else { return .failed }
+        // A visual check that was waiting when the gate closed.
+        guard deps.signals.isRecording else { return .discarded }
         let screenshots = ScreenCapturer.hasPermission
-        let pidChanged = deps.focus().pid != lastScreenshotPID
-        if screenshots, pidChanged {
+        let plan = loop.screenshotPlan(trigger: request.trigger, focusedPID: deps.focus().pid)
+        if screenshots, plan.settle {
             // Screenpipe's `CONTEXT_CAPTURE_SETTLE`: let the new app draw.
             try? await Task.sleep(for: CaptureScheduler.contextCaptureSettle)
+            guard id == captureID else { return .failed }
         }
         let focus = deps.focus()
-        guard let pid = focus.pid, let appName = focus.appName else { return .discarded }
+        // Frames name the app by its localized name (screenpipe's `localized_name`); the focus
+        // snapshot carries the recorder's process name.
+        guard let pid = focus.pid, let appName = AppIdentity.name(pid: pid) ?? focus.appName else { return .discarded }
+        let focusTarget = Self.frameTarget(focus)
 
         // Window text, behind the frame gate (excluded apps and private windows are never walked).
+        let gate = deps.gate
         var window: WindowText?
-        if AXIsProcessTrusted() {
-            let gate = deps.gate
-            switch await deps.reader.read(pid: pid, appName: appName, gate: { gate.allows($0) }) {
-            case .text(let text): window = text
-            case .skipped: return .discarded
-            case .notFound: guard await deps.gate.allows(focus.privacyTarget) else { return .discarded }
-            }
-        } else {
-            guard await deps.gate.allows(focus.privacyTarget) else { return .discarded }
+        switch await deps.reader.read(pid: pid, appName: appName, gate: { gate.allowsBlocking($0) }) {
+        case .text(let text): window = text
+        case .skipped: return .discarded
+        case .notFound: guard await gate.allows(focusTarget) else { return .discarded }
         }
+        guard id == captureID else { return .failed }
         let accessibilityText = window?.text.isEmpty == false ? window?.text : nil
 
         guard loop.shouldStore(hash: accessibilityText.map(ContentHash.of), trigger: request.trigger, now: .now) else {
@@ -188,26 +200,28 @@ actor CaptureEngine {
         var frame: CapturedFrame?
         if screenshots, let display {
             do {
-                frame = request.trigger.needsFreshPixels || pidChanged
+                frame = plan.fresh
                     ? try await deps.capturer.freshFrame(display: display)
                     : try await deps.capturer.latestFrame(display: display)
-                await reportEnumeration(found: true)
+                await deps.reportScreenEnumeration(true)
             } catch ScreenCaptureError.noDisplays {
-                await reportEnumeration(found: false)
+                await deps.reportScreenEnumeration(false)
                 return .failed
             } catch {
                 Self.logger.error("screenshot failed: \(String(describing: error), privacy: .public)")
                 return .failed
             }
+            guard id == captureID else { return .failed }
+            let focusedPID = deps.focus().pid
             let sequence = deps.capturer.deliverySequence
             let now = ContinuousClock.now
-            let rebuild = frame?.withBGRA { loop.screenshotTaken($0, display: display, sequence: sequence, now: now) }
-                ?? loop.screenshotTaken(nil, display: display, sequence: sequence, now: now)
+            let rebuild = frame?.withBGRA {
+                loop.screenshotTaken($0, display: display, focusedPID: focusedPID, sequence: sequence, now: now)
+            } ?? loop.screenshotTaken(nil, display: display, focusedPID: focusedPID, sequence: sequence, now: now)
             if rebuild {
                 Self.logger.warning("screen stream frozen; rebuilding it")
                 await deps.capturer.invalidate()
             }
-            lastScreenshotPID = deps.focus().pid
         }
 
         // OCR when the window text is empty or thin.
@@ -216,6 +230,7 @@ actor CaptureEngine {
             accessibilityText: accessibilityText, nodes: window?.nodes ?? [],
             windowTitle: window?.windowTitle ?? focus.windowTitle, browserURL: window?.browserURL) {
             ocr = await deps.recognizer.recognize(frame, window: window?.windowFrame)
+            guard id == captureID else { return .failed }
         }
         let content = FrameContent.compose(accessibility: accessibilityText, ocr: ocr)
         let jpeg: Data? = if let frame {
@@ -224,14 +239,14 @@ actor CaptureEngine {
             nil
         }
 
-        // The gate again, just before writing: paused, abandoned, or privacy changed meanwhile.
-        let captured = window?.privacyTarget ?? focus.privacyTarget
-        guard id == captureID, deps.signals.isRecording, await deps.gate.allows(captured) else { return .discarded }
-        let current = deps.focus()
-        if current.pid != captured.pid || current.windowTitle != captured.windowTitle {
-            guard await deps.gate.allows(current.privacyTarget) else { return .discarded }
-        }
-        guard id == captureID, deps.signals.isRecording else { return .discarded }
+        // The gate again, just before writing: paused, abandoned, or privacy changed meanwhile,
+        // for the captured window and whatever is focused now.
+        let captured = window?.privacyTarget ?? focusTarget
+        guard id == captureID, deps.signals.isRecording,
+              await gate.allows(captured),
+              await gate.allows(Self.frameTarget(deps.focus())),
+              id == captureID, deps.signals.isRecording
+        else { return id == captureID ? .discarded : .failed }
 
         let record = FrameRecord(
             timestamp: frame?.capturedAt ?? Date(),
@@ -255,9 +270,10 @@ actor CaptureEngine {
         }
     }
 
-    private func reportEnumeration(found: Bool) async {
-        guard found != enumerationFoundDisplays else { return }
-        enumerationFoundDisplays = found
-        await deps.reportScreenEnumeration(found)
+    /// The focus as a frame's privacy target: the app under its localized name.
+    private static func frameTarget(_ focus: FocusSnapshot) -> PrivacyTarget {
+        var target = focus.privacyTarget
+        if let pid = focus.pid, let name = AppIdentity.name(pid: pid) { target.appName = name }
+        return target
     }
 }

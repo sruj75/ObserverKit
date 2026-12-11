@@ -185,8 +185,8 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - Input Monitoring: whether the tap could be created, else `CGPreflightListenEventAccess()`
   - Screen Recording: `CGPreflightScreenCaptureAccess()`
 - **Refresh:** `SystemState` re-checks every 3 s. Each subsystem starts as soon as its permission appears. As screenpipe's `permission_monitor`, no change is reported for 10 s after unlock, wake or a display change (preflight answers are stale then), and a loss within 5 s of the same permission's previous loss is not reported again.
-  - Creating the tap needs Input Monitoring.
-  - Focus tracking only needs NSWorkspace for `app_switch`. It also needs Accessibility for window titles.
+  - UI event recording (focus tracking, clipboard poll, tap) needs Accessibility, as screenpipe's `start_internal`; without it nothing is recorded.
+  - Creating the tap also needs Input Monitoring.
 - **Menu actions:** these call `CGRequestListenEventAccess()` / `CGRequestScreenCaptureAccess()` the first time, then open `x-apple.systempreferences:com.apple.preference.security?Privacy_<Pane>`.
 - **Settings:** stored in `UserDefaults` (`recordTypedText` = true, `userPaused` = false, `excludedApps` = the default list, and screenpipe's defaults `captureKeystrokes` = false, `captureMouseMove` = false, `captureClipboard` = true, `captureClipboardContent` = true).
 

@@ -23,11 +23,7 @@ public final class TextRecognizer: Sendable {
 
     /// The text in `frame` within `window` (global points); nil when recognition failed.
     public func recognize(_ frame: CapturedFrame, window: ScreenRect?) async -> String? {
-        await withCheckedContinuation { continuation in
-            queue.async {
-                continuation.resume(returning: Self.recognizeNow(frame, window: window))
-            }
-        }
+        await queue.perform { Self.recognizeNow(frame, window: window) }
     }
 
     static func recognizeNow(_ frame: CapturedFrame, window: ScreenRect?) -> String? {

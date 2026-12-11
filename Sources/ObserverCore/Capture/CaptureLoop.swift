@@ -9,8 +9,9 @@ import Foundation
 ///    `discardPending()` instead of a pass.
 /// 2. `next(now:lastKeyDownAt:canProbe:)` drains the buffer, else asks `pollActivity` (idle, then
 ///    the held soft checkpoint), else runs the visual-check gate, and decides the request:
-///    - `.capture`: capture, asking `shouldStore` once the window text is hashed, and calling
-///      `screenshotTaken` after a screenshot. Then `finish` with the outcome, **always**.
+///    - `.capture`: capture, asking `screenshotPlan` before it, `shouldStore` once the window text
+///      is hashed, and calling `screenshotTaken` after a screenshot. Then `finish` with the
+///      outcome, **always**.
 ///    - `.visualCheck`: get the probe's frame (within `VisualChangeProbe.probeTimeout`) and hand it
 ///      to `visualCheck`, which returns the next step.
 ///    - `.link`: link the events to the already stored frame (debounced capture).
@@ -46,6 +47,14 @@ public struct CaptureLoop: Sendable {
         case failed
     }
 
+    /// How a capture takes its screenshot.
+    public struct ScreenshotPlan: Sendable, Equatable {
+        /// Wait `CaptureScheduler.contextCaptureSettle` first, so the new app can draw.
+        public var settle: Bool
+        /// A one-off screenshot rather than the stream's latest frame.
+        public var fresh: Bool
+    }
+
     public struct Finish: Sendable, Equatable {
         /// Events to link to an earlier stored frame (screenpipe links a capture that skipped its
         /// DB write to `last_frame_id`).
@@ -61,6 +70,8 @@ public struct CaptureLoop: Sendable {
     /// The last stored frame, for linking debounced and deduped captures.
     public private(set) var lastStoredFrameID: Int64?
     private var lastDisplay: UInt32?
+    /// The focused pid when the last screenshot was taken (screenpipe's `last_screenshot_focus_pid`).
+    private var lastScreenshotPID: Int32?
     private var consecutiveErrors = 0
 
     public init(now: ContinuousClock.Instant) {
@@ -107,10 +118,22 @@ public struct CaptureLoop: Sendable {
         scheduler.shouldStore(hash: hash, trigger: trigger, now: now)
     }
 
-    /// Records a screenshot taken for a capture: the frame becomes the visual reference (cleared
-    /// first when the display changed), and the stream's delivery sequence feeds the liveness
-    /// watch. Returns true when the stream looks frozen and must be rebuilt.
-    public mutating func screenshotTaken(_ frame: BGRAFrame?, display: UInt32, sequence: UInt64?, now: ContinuousClock.Instant) -> Bool {
+    /// Screenpipe's `context_changed`: when the focused app differs from the one at the last
+    /// screenshot, the capture settles first and takes fresh pixels, as do the triggers that
+    /// `capture_needs_fresh_pixels`. Only asked when a screenshot will be taken.
+    public func screenshotPlan(trigger: CaptureTrigger, focusedPID: Int32?) -> ScreenshotPlan {
+        let contextChanged = focusedPID != lastScreenshotPID
+        return ScreenshotPlan(settle: contextChanged, fresh: contextChanged || trigger.needsFreshPixels)
+    }
+
+    /// Records a screenshot taken for a capture: `focusedPID` is the focused app read right after
+    /// it, the frame becomes the visual reference (cleared first when the display changed), and
+    /// the stream's delivery sequence feeds the liveness watch. Returns true when the stream looks
+    /// frozen and must be rebuilt.
+    public mutating func screenshotTaken(
+        _ frame: BGRAFrame?, display: UInt32, focusedPID: Int32?, sequence: UInt64?, now: ContinuousClock.Instant
+    ) -> Bool {
+        lastScreenshotPID = focusedPID
         if display != lastDisplay {
             probe.reset()
             lastDisplay = display

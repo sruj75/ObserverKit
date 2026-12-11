@@ -41,13 +41,10 @@ final class AXQueue: Sendable {
 
     /// Runs `work` on the queue; the caller has already counted it in `pending`.
     private func dispatch<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
-        await withCheckedContinuation { continuation in
-            queue.async {
-                _ = AXElement.ensureGlobalTimeout
-                let result = work()
-                self.pending.withLock { $0 -= 1 }
-                continuation.resume(returning: result)
-            }
+        await queue.perform {
+            _ = AXElement.ensureGlobalTimeout
+            defer { self.pending.withLock { $0 -= 1 } }
+            return work()
         }
     }
 }

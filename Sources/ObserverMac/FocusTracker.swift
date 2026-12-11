@@ -126,7 +126,7 @@ public final class FocusTracker {
         let timestamp = Date()
         let trusted = AXIsProcessTrusted()
         let pid = await Self.focusedAppPID(trusted: trusted)
-        let name = pid.flatMap(AppIdentity.name)
+        let name = pid.map(AppIdentity.recorderName)
         // A focused-element hint from the previous app must not describe the new one.
         let hint = hint.flatMap { $0.pid == pid ? $0 : nil }
 
@@ -164,11 +164,8 @@ public final class FocusTracker {
     /// doesn't answer.
     nonisolated static func focusedAppPID(trusted: Bool) async -> pid_t? {
         if trusted {
-            let pid = await withCheckedContinuation { (continuation: CheckedContinuation<pid_t?, Never>) in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let app = AXElement.systemWide().element(kAXFocusedApplicationAttribute)
-                    continuation.resume(returning: app?.pid)
-                }
+            let pid = await DispatchQueue.global(qos: .userInitiated).perform {
+                AXElement.systemWide().element(kAXFocusedApplicationAttribute)?.pid
             }
             if let pid, pid > 0 { return pid }
         }
@@ -179,14 +176,9 @@ public final class FocusTracker {
     /// 0.1 s cap). Read off the AX queues, as screenpipe reads it without its query lock, so a
     /// click being attributed can't delay focus events.
     nonisolated static func focusedWindowIdentity(pid: pid_t) async -> (String?, String?) {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                guard let window = AXElement.application(pid).element(kAXFocusedWindowAttribute) else {
-                    continuation.resume(returning: (nil, nil))
-                    return
-                }
-                continuation.resume(returning: (window.string(kAXTitleAttribute), window.string(AXAttribute.identifier)))
-            }
+        await DispatchQueue.global(qos: .userInitiated).perform {
+            guard let window = AXElement.application(pid).element(kAXFocusedWindowAttribute) else { return (nil, nil) }
+            return (window.string(kAXTitleAttribute), window.string(AXAttribute.identifier))
         }
     }
 

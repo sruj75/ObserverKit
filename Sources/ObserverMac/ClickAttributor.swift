@@ -64,7 +64,7 @@ public final class ClickAttributor: Sendable {
         guard pid > 0, input.x.isFinite, input.y.isFinite else { return Self.drop("no target pid or point", input) }
         guard input.y >= Self.menuBarHeight else { return Self.drop("menu bar", input) }
         guard pid != ownPID else { return Self.drop("own app", input) }
-        guard let appName = AppIdentity.name(pid: pid) else { return Self.drop("no app name", input) }
+        guard let appName = AppIdentity.processName(pid: pid) else { return Self.drop("no app name", input) }
         guard policy.shouldCaptureApp(appName) else { return Self.drop("excluded app", input) }
         let isBrowser = BrowserURLRules.isKnownBrowser(appName)
 
