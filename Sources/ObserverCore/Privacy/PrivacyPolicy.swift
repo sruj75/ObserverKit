@@ -39,11 +39,12 @@ public struct PrivacyPolicy: Sendable {
 
     /// Lowercased, with blank entries removed: an empty substring would match every app.
     private let excludedApps: [String]
-    private let ownPID: Int32?
+    /// The observer's process: its clicks are never recorded and its windows never captured.
+    public let ownPID: Int32?
 
-    /// `excludedApps` match case-insensitively by substring of the app name. Pass
-    /// `ownPID: ProcessInfo.processInfo.processIdentifier` so clicks on the observer are dropped.
-    public init(excludedApps: [String] = defaultExcludedApps, ownPID: Int32? = nil) {
+    /// `excludedApps` match case-insensitively by substring of the app name. `ownPID` defaults to
+    /// this process, so clicks on the observer are dropped without the caller having to remember it.
+    public init(excludedApps: [String] = defaultExcludedApps, ownPID: Int32? = ProcessInfo.processInfo.processIdentifier) {
         self.excludedApps = excludedApps
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty }
@@ -54,8 +55,7 @@ public struct PrivacyPolicy: Sendable {
     /// unknown (screenpipe's `MissingAppName`, and its default `InputFocus` is not allowed).
     public func shouldCaptureApp(_ appName: String?) -> Bool {
         guard let appName, !appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        let lower = appName.lowercased()
-        return !excludedApps.contains { lower.contains($0) }
+        return !AppNameMatch.containsAny(appName, of: excludedApps)
     }
 
     /// Screenpipe's focus gate (`InputFocus.allowed`): whether `app_switch`, `window_focus`, `text`,

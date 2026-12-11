@@ -46,21 +46,13 @@ public enum AXRules {
     /// Screenpipe's `max_text_length`: walk text is cut at a character boundary at this many bytes.
     public static let maxWalkTextBytes = 50_000
 
-    /// Cuts text to at most `maxBytes` UTF-8 bytes at a character boundary, without a marker.
-    public static func cutUTF8(_ text: String, maxBytes: Int) -> String {
-        guard text.utf8.count > maxBytes else { return text }
-        var used = 0
-        return String(text.unicodeScalars.prefix { used += UTF8.width($0); return used <= maxBytes })
-    }
-
     /// Apps whose window is never walked (screenpipe's walk-only `EXCLUDED_APPS` entries that the
     /// privacy policy doesn't already cover): the login window, and Apple's screenshot UI, whose
     /// drag stutters while it answers AX queries. Frames are unaffected. Lowercased substrings.
     public static let unwalkedApps = ["loginwindow", "screencaptureui", "screenshot"]
 
     public static func isUnwalkedApp(_ appName: String) -> Bool {
-        let lower = appName.lowercased()
-        return unwalkedApps.contains { lower.contains($0) }
+        AppNameMatch.containsAny(appName, of: unwalkedApps)
     }
 
     /// Roles a window resolves to (`is_window_role`).

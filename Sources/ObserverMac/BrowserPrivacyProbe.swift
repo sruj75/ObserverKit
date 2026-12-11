@@ -33,7 +33,7 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
         else { return false }
         queryLock.lock()
         defer { queryLock.unlock() }
-        return cache.isIncognito(appName: appName, title: title, now: Date(), query: Self.query) == true
+        return cache.isIncognito(appName: appName, title: title, now: .now, query: Self.query) == true
     }
 
     /// Whether Automation permission for `bundleID` is granted, without prompting.
@@ -58,10 +58,8 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
     /// answered yet. Blocks while the prompt is up, so it runs off the main thread. The browser
     /// must be running.
     public func requestPermission(bundleID: String) async -> Bool {
-        let status = await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: Self.determinePermission(bundleID: bundleID, ask: true))
-            }
+        let status = await DispatchQueue.global(qos: .userInitiated).perform {
+            Self.determinePermission(bundleID: bundleID, ask: true)
         }
         let granted = status == noErr
         permissions.withLock { $0.record(bundleID, granted: granted, now: .now) }

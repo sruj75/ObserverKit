@@ -28,8 +28,14 @@ public enum VSCodeRules {
     /// Screenpipe's `is_vscode_like`: the whole name, or the name followed by a space, so "Xcode"
     /// doesn't match "code".
     public static func isVSCodeLike(_ appName: String) -> Bool {
-        let lower = appName.lowercased()
-        return apps.contains { lower == $0 || lower.hasPrefix($0 + " ") }
+        AppNameMatch.isNamed(appName, anyOf: apps)
+    }
+
+    /// `isVSCodeLike` for the display name or the process name. The process name is the fallback
+    /// for this family only: a display name can be rebranded (Cursor's reads "Grok Build"), and
+    /// this family changes how the window is walked.
+    public static func isVSCodeLike(appName: String, processName: String?) -> Bool {
+        isVSCodeLike(appName) || processName.map(isVSCodeLike) == true
     }
 
     /// Screenpipe's `is_vscode_terminal_list_role`. `depth` counts from the web area.

@@ -67,7 +67,8 @@ import Testing
 
 /// Ports of screenpipe's `NativeQueryCache` tests in `incognito/macos.rs`.
 @Suite struct BrowserIncognitoCacheTests {
-    private func at(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
+    private let t0 = ContinuousClock.now
+    private func at(_ seconds: Double) -> ContinuousClock.Instant { t0 + .milliseconds(Int(seconds * 1000)) }
 
     @Test func batchAnswerIsReusedWithinTTL() {
         var cache = BrowserIncognitoCache()

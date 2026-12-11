@@ -9,8 +9,7 @@ public enum BrowserURLRules {
     /// Screenpipe's `is_known_browser`: the app name contains a browser name, ignoring case. Only
     /// these apps get a URL lookup, which keeps its AX reads off slow native apps.
     public static func isKnownBrowser(_ appName: String) -> Bool {
-        let lower = appName.lowercased()
-        return browserNames.contains { lower.contains($0) }
+        AppNameMatch.containsAny(appName, of: browserNames)
     }
 
     /// Screenpipe's `is_http_url`, applied to `AXDocument` and `AXWebArea` URLs.

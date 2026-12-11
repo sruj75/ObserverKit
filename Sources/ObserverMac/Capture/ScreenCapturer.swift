@@ -5,6 +5,9 @@ import os
 @preconcurrency import ScreenCaptureKit
 
 public enum ScreenCaptureError: Error, Sendable {
+    /// ScreenCaptureKit listed no displays at all, after its retries. With Screen Recording
+    /// preflight granted, this means the grant isn't effective (screenpipe's `report_screen_enumeration`).
+    case noDisplays
     case displayNotFound(CGDirectDisplayID)
     case noFrame
     case timedOut(String)
@@ -29,6 +32,12 @@ public enum ScreenCaptureError: Error, Sendable {
 /// - The stream is recreated, never updated, when the display or the excluded set changes, and
 ///   after it stops with an error. `release()` stops it; `invalidate()` also drops the cached
 ///   filter (display reconfiguration).
+/// - As screenpipe's stream slot (`active` plus a generation): nothing waits for a stop, and a
+///   stream whose start finishes after a release is stopped instead of installed, so a pause
+///   during a start leaves no stream running.
+///
+/// Guarantee: the observer's and the excluded apps' windows are never drawn into any frame. It
+/// does not judge the focused window: private windows are refused by `FrameGate` before storage.
 public actor ScreenCapturer {
     /// Screenpipe's `DEFAULT_SCREENSHOT_FRAME_RATE`.
     public static let framesPerSecond: Int32 = 2
@@ -54,8 +63,10 @@ public actor ScreenCapturer {
     }
 
     private let policy: PrivacyPolicy
-    private let ownPID: pid_t
     private var prepared: Prepared?
+    /// Incremented by every `release()`; a stream whose caller began under an older generation is
+    /// stopped instead of installed.
+    private var generation: UInt64 = 0
     private var stream: SCStream?
     private var output: StreamOutput?
     private let sampleQueue = DispatchQueue(label: "com.neuroprod.observer.screen-stream")
@@ -64,10 +75,14 @@ public actor ScreenCapturer {
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "screen")
 
-    public init(policy: PrivacyPolicy, ownPID: pid_t = ProcessInfo.processInfo.processIdentifier) {
+    /// The observer itself (`policy.ownPID`) and every running app the policy excludes are left
+    /// out of every stream and screenshot.
+    public init(policy: PrivacyPolicy) {
         self.policy = policy
-        self.ownPID = ownPID
     }
+
+    /// Whether Screen Recording preflight says granted (`CGPreflightScreenCaptureAccess`).
+    public nonisolated static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     // MARK: Display choice
 
@@ -96,8 +111,10 @@ public actor ScreenCapturer {
 
     /// The stream's latest frame of `display`, or a one-off screenshot when the stream can't give one.
     public func latestFrame(display: CGDirectDisplayID) async throws -> CapturedFrame {
+        // Read before any await: a release while this call waits must also stop its stream.
+        let started = generation
         let prepared = try await prepare(display: display)
-        await ensureStream(prepared)
+        await ensureStream(prepared, generation: started)
         let deadline = ContinuousClock.now + Self.firstFrameWait
         waiting: while let output {
             switch output.latest() {
@@ -105,7 +122,7 @@ public actor ScreenCapturer {
                 return CapturedFrame(pixelBuffer: buffer, displayID: display, displayFrame: prepared.displayFrame, capturedAt: at)
             case .failed:
                 // Recreated on the next capture.
-                await release()
+                dropStream()
                 break waiting
             case .waiting:
                 guard ContinuousClock.now < deadline else { break waiting }
@@ -129,22 +146,25 @@ public actor ScreenCapturer {
     public var currentDisplay: CGDirectDisplayID? { prepared?.target.display }
 
     /// Stops the stream (pause, lock, focus left its display). The next capture recreates it.
-    public func release() async {
+    /// The stop isn't awaited (screenpipe: "No thread waits for stop"): `stopCapture` can hang
+    /// after wake or a display change.
+    public func release() {
+        generation &+= 1
+        dropStream()
+    }
+
+    private func dropStream() {
         guard let stream else { return }
         self.stream = nil
         output = nil
         currentOutput.withLock { $0 = nil }
-        do {
-            try await stream.stopCapture()
-        } catch {
-            Self.logger.debug("stopCapture failed: \(error.localizedDescription, privacy: .public)")
-        }
+        Self.stop(stream)
     }
 
     /// Stops the stream and forgets the filter, so the next capture re-reads the displays and
     /// apps (unlock, wake, display reconfiguration, a frozen stream).
-    public func invalidate() async {
-        await release()
+    public func invalidate() {
+        release()
         prepared = nil
     }
 
@@ -153,10 +173,11 @@ public actor ScreenCapturer {
     private func prepare(display: CGDirectDisplayID) async throws -> Prepared {
         let target = Target(display: display, excluded: excludedPIDs())
         if let prepared, prepared.target == target { return prepared }
-        await release()
+        dropStream()
         prepared = nil
 
         let content = try await Self.shareableContent()
+        guard !content.displays.isEmpty else { throw ScreenCaptureError.noDisplays }
         guard let scDisplay = content.displays.first(where: { $0.displayID == display }) else {
             throw ScreenCaptureError.displayNotFound(display)
         }
@@ -184,23 +205,25 @@ public actor ScreenCapturer {
         return result
     }
 
-    private func ensureStream(_ prepared: Prepared) async {
-        guard stream == nil else { return }
+    /// Starts the stream unless one runs; `started` is the generation when the caller began.
+    private func ensureStream(_ prepared: Prepared, generation started: UInt64) async {
+        guard stream == nil, generation == started else { return }
         let output = StreamOutput()
         let stream = SCStream(filter: prepared.filter, configuration: prepared.configuration, delegate: output)
         do {
             try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: sampleQueue)
             // A start that completes after the timeout is stopped again, so no stream is left running.
-            try await Self.withTimeout(Self.startTimeout, "stream start", onLate: { _ in
-                Task { try? await stream.stopCapture() }
-            }) { try await stream.startCapture() }
+            guard try await withDeadline(Self.startTimeout, onLate: { _ in Self.stop(stream) }, {
+                try await stream.startCapture()
+            }) != nil else { throw ScreenCaptureError.timedOut("stream start") }
         } catch {
-            Self.logger.error("screen stream failed to start: \(error.localizedDescription, privacy: .public)")
+            Self.logger.error("screen stream failed to start: \(String(describing: error), privacy: .public)")
             return
         }
-        guard self.stream == nil, self.prepared?.target == prepared.target else {
-            // Another capture started a stream, or the target changed, while this one was starting.
-            try? await stream.stopCapture()
+        guard generation == started, self.stream == nil, self.prepared?.target == prepared.target else {
+            // Released, or another capture started a stream, or the target changed, while this one
+            // was starting.
+            Self.stop(stream)
             return
         }
         self.stream = stream
@@ -211,16 +234,16 @@ public actor ScreenCapturer {
     private func screenshot(_ prepared: Prepared) async throws -> CapturedFrame {
         let filter = prepared.filter
         let configuration = prepared.configuration
-        let sample = try await Self.withTimeout(Self.screenshotTimeout, "screenshot") {
+        guard let sample = try await withDeadline(Self.screenshotTimeout, {
             SampleBox(try await SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: configuration))
-        }
+        }) else { throw ScreenCaptureError.timedOut("screenshot") }
         guard let buffer = CMSampleBufferGetImageBuffer(sample.buffer) else { throw ScreenCaptureError.noFrame }
         return CapturedFrame(pixelBuffer: buffer, displayID: prepared.target.display, displayFrame: prepared.displayFrame, capturedAt: Date())
     }
 
     /// The observer and every running app the policy excludes, so their windows aren't drawn.
     private func excludedPIDs() -> Set<pid_t> {
-        var pids: Set<pid_t> = [ownPID]
+        var pids: Set<pid_t> = [policy.ownPID ?? ProcessInfo.processInfo.processIdentifier]
         for app in NSWorkspace.shared.runningApplications {
             if let name = AppIdentity.name(pid: app.processIdentifier), !policy.shouldCaptureApp(name) {
                 pids.insert(app.processIdentifier)
@@ -239,28 +262,12 @@ public actor ScreenCapturer {
         }
     }
 
-    /// Runs `work`, giving up after `limit`. ScreenCaptureKit's async calls ignore task
-    /// cancellation and sometimes never complete (after wake or a display change), so the work is
-    /// abandoned rather than awaited; a result that arrives late goes to `onLate`.
-    private static func withTimeout<T: Sendable>(
-        _ limit: Duration, _ what: String,
-        onLate: @escaping @Sendable (T) -> Void = { _ in },
-        _ work: @escaping @Sendable () async throws -> T
-    ) async throws -> T {
-        let finished = OSAllocatedUnfairLock(initialState: false)
-        let claim: @Sendable () -> Bool = { finished.withLock { done in defer { done = true }; return !done } }
-        return try await withCheckedThrowingContinuation { continuation in
-            Task {
-                do {
-                    let value = try await work()
-                    if claim() { continuation.resume(returning: value) } else { onLate(value) }
-                } catch {
-                    if claim() { continuation.resume(throwing: error) }
-                }
-            }
-            Task {
-                try? await Task.sleep(for: limit)
-                if claim() { continuation.resume(throwing: ScreenCaptureError.timedOut(what)) }
+    private static func stop(_ stream: SCStream) {
+        Task {
+            do {
+                try await stream.stopCapture()
+            } catch {
+                logger.debug("stopCapture failed: \(error.localizedDescription, privacy: .public)")
             }
         }
     }

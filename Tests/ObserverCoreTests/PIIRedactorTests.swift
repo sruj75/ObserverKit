@@ -498,8 +498,12 @@ import Testing
         #expect(short.kind == .clipboard(.copy, content: "[EMAIL]"))
     }
 
-    @Test func typedTextRedactsWithPIIRedactor() {
-        let event = UIEvent(stamp: stamp(0), context: context(), kind: .text("mail me at jane@example.com"))
-        #expect(event.redactingText(PIIRedactor.redact).kind == .text("mail me at [EMAIL]"))
+    @Test func typedTextIsRedactedAtFlush() {
+        var buffer = TextBuffer()
+        let now = ContinuousClock.now
+        _ = buffer.push(.text("mail me at jane@example.com"), context: context(), stamp: stamp(0), now: now)
+        let event = buffer.flush()
+        #expect(event?.kind == .text("mail me at [EMAIL]"))
+        #expect(event?.columns.textLength == 18)
     }
 }

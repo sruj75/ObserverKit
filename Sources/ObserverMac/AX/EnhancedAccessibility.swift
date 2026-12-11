@@ -38,15 +38,14 @@ enum EnhancedAccessibility {
 
     /// Screenpipe's shutdown cleanup: leave the app's `AXManualAccessibility` off.
     static func disableManual(pid: pid_t) {
-        AXElement.application(pid).withTimeout().set(AXAttribute.manualAccessibility, false)
+        AXElement.application(pid).set(AXAttribute.manualAccessibility, false)
     }
 
     /// Screenpipe's `focused_element_editability`: nil when nothing focused can be read.
     private static func focusIsEditable(app: AXElement) -> Bool? {
         guard let focused = app.element(kAXFocusedUIElementAttribute)
-            ?? AXElement.systemWide.element(kAXFocusedUIElementAttribute)
+            ?? AXElement.systemWide(timeout: app.timeout).element(kAXFocusedUIElementAttribute)
         else { return nil }
-        focused.withTimeout(AXElement.walkTimeout)
         if let role = focused.role, AXRules.isEditableRole(role) { return true }
         return focused.bool(AXAttribute.editable) ?? false
     }

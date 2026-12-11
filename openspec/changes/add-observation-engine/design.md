@@ -31,7 +31,8 @@ Sources/
   ObserverCore/        pure logic + storage; no AppKit/AX/CG/SCK imports
     Model/             UIEvent (+ row columns), Frame, CaptureTrigger, ElementContext, Modifiers, screenpipe text/JSON helpers
     Aggregation/       TextBuffer, ScrollBuffer, key/clipboard classification, MouseMoveThrottle, ClipboardGate
-    Capture/           CaptureScheduler, TriggerQueue, ContentHash, TextQuality (thin-text rule), FrameComparer, VisualChangeProbe, StreamLivenessWatch
+    Recording/         RecorderCore (the Recorder's decisions: routing, gate, sessions, settings)
+    Capture/           CaptureLoop (per-pass loop state), CaptureScheduler, TriggerQueue, ContentHash, TextQuality (thin-text rule), FrameContent (text_source/full_text/hash), FrameComparer, VisualChangeProbe, StreamLivenessWatch
     Privacy/           PrivacyPolicy (excluded apps, private windows, password fields), BrowserPrivacy (browser catalog, AppleScript parser, incognito-title cache), PIIRedactor
     Storage/           AppDatabase (GRDB, migrations), EventWriter, SnapshotStore
   ObserverMac/         system adapters
@@ -42,9 +43,9 @@ Sources/
     ScreenCapturer     persistent ScreenCaptureKit stream of the focused display
     TextRecognizer     Vision OCR
     ClipboardMonitor   NSPasteboard reads on Cmd+C/X/V and a 750 ms changeCount poll
-    BrowserPrivacyProbe  Automation permission check + osascript incognito query for Chrome-based browsers
+    BrowserPrivacyProbe  Automation permission check + osascript incognito query for Chrome-based browsers; `FrameGate` combines it with `allowsFrame`
     SystemState        lock/sleep/screensaver, permissions
-  NeuroprodObserver/   executable: AppDelegate, MenuBarController, Recorder (wiring)
+  NeuroprodObserver/   executable: AppDelegate, MenuBarController, ObserverPipeline (startup/shutdown), Recorder and CaptureEngine actors (timers and I/O)
 Tests/ObserverCoreTests/
 scripts/build-app.sh   build, assemble .app, sign
 Resources/Info.plist
@@ -60,11 +61,11 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
                        │        ClipboardMonitor (pasteboard) ──┐       WindowTextReader
                        ▼               │                        │
                  Recorder (actor) ◄────┴────────────────────────┘
-                   ├ PrivacyPolicy gate + recording gate + PIIRedactor
+                   ├ RecorderCore: recording gate, sessions, settings (privacy enforced by the adapters)
                    ├ TextBuffer / ScrollBuffer (timers: 300 ms / 400 ms / 1 s)
                    ├ UIEvent ──────────────► EventWriter (actor, GRDB DatabasePool)
                    └ CaptureTrigger ──► CaptureEngine (actor)
-                                          ├ CaptureScheduler.decide(trigger, now)
+                                          ├ CaptureLoop (scheduler, visual probe, liveness)
                                           ├ WindowTextReader (ax queue) → text, hash
                                           ├ ScreenCapturer (stream frame or one-off) → CGImage
                                           ├ TextRecognizer if thin
@@ -74,7 +75,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 - **Tap callback:** it copies fields out of the `CGEvent` (type, location, button, click count, flags, target pid, receiver window id, unicode string, keycode, scroll deltas) into a `RawInput`, stamps it with the current `FocusSnapshot` (a lock read, no IPC), and hands it to `Recorder`. As screenpipe's `tap_callback`, it drops keys, moves and scrolls whose focus fails `allowsFocusEvents`, and the Recorder attributes them to `input.focus`, never to a later focus; clicks pass and are checked against the hit-tested app. It never makes AX calls. **Deliberate difference:** the tap sits at `cgAnnotatedSessionEventTap`, not screenpipe's session location, where (verified on macOS 26) a mouse-down's target pid is still the frontmost app and its receiver window is empty, so screenpipe's pid cross-check drops every first click into a background window. It re-enables the tap on `tapDisabledByTimeout` and only logs `tapDisabledByUserInput`, as screenpipe does. Moves and drags are in the mask only when `captureMouseMove` is on.
 - **Back-pressure:** the hand-off is a non-blocking `yield` into a bounded `AsyncStream` with `.bufferingOldest`, so the callback never waits and, when the Recorder falls behind, new input is dropped while input already accepted is kept. Screenpipe gets the same guarantees with `try_lock` in the callback plus a bounded pending queue and retry slot inside its text buffer, because there the buffer is shared between the tap thread and the drain loop. Here the buffers belong to the Recorder actor, a burst split is returned synchronously, and write retries live in `EventWriter` (1000-event cap), so the buffers need neither. The same structure gives screenpipe's "PII runs once" guarantee (its retry slot carries a `prepared` flag so a retried event isn't redacted twice): redaction happens once when an event is built or a burst is flushed, and `EventWriter` only ever retries finished rows.
 - **Two serial AX queues:** click attribution and the focused-element read share one, the equivalent of screenpipe's `AX_QUERY_LOCK` (concurrent AX queries there can crash); the focused-element read skips when it is busy. Window walks run on a second queue, because screenpipe's walker never takes that lock; a click's 2 s age is checked before it waits. Every element gets a 0.1 s messaging timeout (0.2 s in walks) via `AXUIElementSetMessagingTimeout`, and the system-wide element gets 1 s.
-- **`Recorder` actor:** it owns session state, the aggregation buffers, and the recording gate. Timers are `Task.sleep`-based tasks that are cancelled and re-armed. Buffers take `now` and the event stamp from the caller and expose a `deadline`, so tests control time. Screenpipe polls its buffers every 10 ms on the tap thread, so a pause is never noticed late; our actor timer can fire late, so `push` also ends a burst whose idle deadline has already passed. The resulting rows are the same.
+- **`Recorder` actor:** it runs `RecorderCore`, which owns session state, the aggregation buffers and the recording gate; the actor keeps only the timer and I/O. Timers are `Task.sleep`-based tasks that are cancelled and re-armed. Buffers take `now` and the event stamp from the caller and expose a `deadline`, so tests control time. Screenpipe polls its buffers every 10 ms on the tap thread, so a pause is never noticed late; our actor timer can fire late, so `push` also ends a burst whose idle deadline has already passed. The resulting rows are the same.
 - **Concurrency mode:** Swift 6 language mode. C callbacks such as the tap and `AXObserver` use a small `@unchecked Sendable` box that holds a weak reference to the owner. If strict checking blocks progress in `ObserverMac`, that target alone may drop to the Swift 5 mode.
 
 ### 3. Turning raw input into events (screenpipe's rules)
@@ -131,7 +132,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 - `decide(trigger, now) -> .capture | .deferred(until:) | .debounced`. This applies the 200 ms debounce, the 1.5 s floor for the soft checkpoints (`typing_pause`, `key_press`, `clipboard`) counted from the last capture of any kind, and the checkpoint bypass.
 - `shouldStore(hash, trigger, now) -> Bool`. This applies dedup, the hard-checkpoint bypass, and the 30 s forced write.
 
-`CaptureEngine` runs screenpipe's loop. The Recorder pushes triggers into a `TriggerQueue` (4096, oldest dropped) owned by the engine actor. Each pass sleeps `pollInterval` (250 ms) when the queue is empty, then drains it, merging the way screenpipe's `reduce_drained_triggers` does (the last checkpoint wins, and tokens are unioned). A pass that drains nothing asks `pollActivity` (idle, then the held soft checkpoint) and then `VisualChangeProbe`, which compares the stream's latest frame (a one-off screenshot only when the stream has none) and requests `visual_change`. Screenpipe moved from awaiting its channel to this sleep-then-drain because the waiting task sometimes never resumed in production.
+`CaptureEngine` runs screenpipe's loop. The Recorder pushes triggers into a `TriggerQueue` (4096, oldest dropped) held by the engine's `CaptureLoop`. Each pass sleeps `pollInterval` (250 ms) when the queue is empty, then drains it, merging the way screenpipe's `reduce_drained_triggers` does (the last checkpoint wins, and tokens are unioned). A pass that drains nothing asks `pollActivity` (idle, then the held soft checkpoint) and then `VisualChangeProbe`, which compares the stream's latest frame (a one-off screenshot only when the stream has none) and requests `visual_change`. Screenpipe moved from awaiting its channel to this sleep-then-drain because the waiting task sometimes never resumed in production.
 
 ### 5. Screenshot from a persistent `SCStream` of one display
 
@@ -184,8 +185,8 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - Input Monitoring: whether the tap could be created, else `CGPreflightListenEventAccess()`
   - Screen Recording: `CGPreflightScreenCaptureAccess()`
 - **Refresh:** `SystemState` re-checks every 3 s. Each subsystem starts as soon as its permission appears. As screenpipe's `permission_monitor`, no change is reported for 10 s after unlock, wake or a display change (preflight answers are stale then), and a loss within 5 s of the same permission's previous loss is not reported again.
-  - Creating the tap needs Input Monitoring.
-  - Focus tracking only needs NSWorkspace for `app_switch`. It also needs Accessibility for window titles.
+  - UI event recording (focus tracking, clipboard poll, tap) needs Accessibility, as screenpipe's `start_internal`; without it nothing is recorded.
+  - Creating the tap also needs Input Monitoring.
 - **Menu actions:** these call `CGRequestListenEventAccess()` / `CGRequestScreenCaptureAccess()` the first time, then open `x-apple.systempreferences:com.apple.preference.security?Privacy_<Pane>`.
 - **Settings:** stored in `UserDefaults` (`recordTypedText` = true, `userPaused` = false, `excludedApps` = the default list, and screenpipe's defaults `captureKeystrokes` = false, `captureMouseMove` = false, `captureClipboard` = true, `captureClipboardContent` = true).
 

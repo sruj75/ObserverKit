@@ -27,10 +27,8 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
     /// Screenpipe's `macos_automation_target_for_app`: the app name equals an alias, or starts with
     /// one followed by a space ("Microsoft Edge Helper"), case-insensitively.
     public static func target(forAppName appName: String?) -> BrowserAutomationTarget? {
-        guard let lower = appName?.lowercased() else { return nil }
-        return all.first { target in
-            target.aliases.contains { lower == $0 || lower.hasPrefix($0 + " ") }
-        }
+        guard let appName else { return nil }
+        return all.first { AppNameMatch.isNamed(appName, anyOf: $0.aliases) }
     }
 
     /// Screenpipe's `query_incognito_titles` script, for `osascript -e`: the names of every
@@ -87,12 +85,12 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
 /// when its title is exactly one of the reported titles. A negative answer is not final: the title
 /// check in `PrivacyPolicy.allowsFrame` still applies.
 public struct BrowserIncognitoCache: Sendable {
-    public static let successTTL: TimeInterval = 2
-    public static let failureBackoff: TimeInterval = 30
+    public static let successTTL: Duration = .seconds(2)
+    public static let failureBackoff: Duration = .seconds(30)
 
     private struct Entry: Sendable {
         var incognitoTitles: Set<String>?
-        var storedAt: Date
+        var storedAt: ContinuousClock.Instant
     }
 
     private var entries: [String: Entry] = [:]
@@ -103,7 +101,7 @@ public struct BrowserIncognitoCache: Sendable {
     /// queryable browser or its last query failed. `query` gets the AppleScript name, runs
     /// `BrowserAutomationTarget.script`, and returns `parse` of its output (nil on any failure).
     public mutating func isIncognito(
-        appName: String?, title: String, now: Date, query: (String) -> Set<String>?
+        appName: String?, title: String, now: ContinuousClock.Instant, query: (String) -> Set<String>?
     ) -> Bool? {
         guard let target = BrowserAutomationTarget.target(forAppName: appName),
               let appleScriptName = target.appleScriptName
@@ -112,7 +110,7 @@ public struct BrowserIncognitoCache: Sendable {
 
         if let entry = entries[key] {
             let ttl = entry.incognitoTitles == nil ? Self.failureBackoff : Self.successTTL
-            if now.timeIntervalSince(entry.storedAt) < ttl {
+            if now - entry.storedAt < ttl {
                 return entry.incognitoTitles.map { $0.contains(title) }
             }
         }

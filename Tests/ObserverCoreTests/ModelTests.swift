@@ -32,6 +32,17 @@ import Testing
 }
 
 @Suite struct TruncationTests {
+    @Test func prefixKeepsCharacterBoundariesWithoutAMarker() {
+        #expect("héllo".prefixUTF8(maxBytes: 2) == "h")
+        #expect("héllo".prefixUTF8(maxBytes: 3) == "hé")
+        #expect("abc".prefixUTF8(maxBytes: 3) == "abc")
+        #expect("abc".prefixUTF8(maxBytes: 0) == "")
+    }
+
+    @Test func truncateBelowTheMarkerLengthKeepsOnlyTheMarker() {
+        #expect("hello".truncatedUTF8(maxBytes: 2) == "...")
+    }
+
     /// screenpipe `test_truncate`.
     @Test func truncateMatchesScreenpipe() {
         #expect("hello".truncatedUTF8(maxBytes: 10) == "hello")
@@ -239,17 +250,6 @@ import Testing
         )
         #expect(redactedInput?.utf8.count == 1_000)
         #expect(event.columns.textContent == "[EMAIL]")
-    }
-
-    @Test func typedTextRedactionKeepsToken() {
-        let event = UIEvent(stamp: stamp(0), context: context(), kind: .text("mail jane@example.com"))
-        let redacted = event.redactingText { $0.replacingOccurrences(of: "jane@example.com", with: "[EMAIL]") }
-        #expect(redacted.kind == .text("mail [EMAIL]"))
-        #expect(redacted.token == event.token)
-        #expect(redacted.columns.textLength == 12)
-
-        let move = UIEvent(stamp: stamp(0), context: context(), kind: .move(x: 1, y: 1))
-        #expect(move.redactingText { _ in "x" } == move)
     }
 
     @Test func clipboardContentIsTruncatedTo1000Bytes() {

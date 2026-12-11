@@ -1,50 +1,8 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import ObserverCore
 import os
-
-/// The macOS permissions the observer uses.
-public enum Permission: String, Sendable, CaseIterable {
-    case accessibility
-    case inputMonitoring
-    case screenRecording
-
-    /// The Privacy & Security pane in System Settings.
-    public var settingsURL: URL {
-        let pane = switch self {
-        case .accessibility: "Privacy_Accessibility"
-        case .inputMonitoring: "Privacy_ListenEvent"
-        case .screenRecording: "Privacy_ScreenCapture"
-        }
-        return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")!
-    }
-
-    /// The Automation pane, for the browser private-window check.
-    public static let automationSettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
-}
-
-public struct PermissionStatus: Sendable, Equatable {
-    public var accessibility: Bool
-    public var inputMonitoring: Bool
-    public var screenRecording: Bool
-
-    public subscript(permission: Permission) -> Bool {
-        get {
-            switch permission {
-            case .accessibility: accessibility
-            case .inputMonitoring: inputMonitoring
-            case .screenRecording: screenRecording
-            }
-        }
-        set {
-            switch permission {
-            case .accessibility: accessibility = newValue
-            case .inputMonitoring: inputMonitoring = newValue
-            case .screenRecording: screenRecording = newValue
-            }
-        }
-    }
-}
 
 /// Something the rest of the app reacts to.
 public enum SystemEvent: Sendable, Equatable {
@@ -68,19 +26,16 @@ public enum SystemEvent: Sendable, Equatable {
 /// while it runs, even when it doesn't lock. Unlock, wake and display reconfiguration (completion
 /// only, `CGDisplayRegisterReconfigurationCallback`) each emit `streamInvalidated`.
 ///
-/// Permission changes follow screenpipe's `permission_monitor`:
-/// - For 10 s after unlock, wake or a display change, changes are not reported. Preflight checks
-///   briefly read "denied" while TCC catches up and the capture stream is rebuilt, which was the
-///   main cause of false permission-loss reports. A real change is reported by the first poll
-///   after the grace.
-/// - A permission lost within 5 s of its previous loss is not reported again, so toggling it in
-///   System Settings doesn't flap; a restore is always reported.
+/// Permission changes follow screenpipe's `permission_monitor` (`PermissionReporter`): nothing is
+/// reported for 10 s after unlock, wake or a display change, and a loss within 5 s of the
+/// previous loss is not reported again.
 @MainActor
 public final class SystemState {
     public let events: AsyncStream<SystemEvent>
     private let continuation: AsyncStream<SystemEvent>.Continuation
 
-    public private(set) var permissions: PermissionStatus
+    public var permissions: PermissionStatus { reporter.reported }
+    private var reporter: PermissionReporter
     public var isSuspended: Bool { locked || screensaverRunning || asleep }
 
     private var locked = false
@@ -88,6 +43,8 @@ public final class SystemState {
     private var asleep = false
     /// Whether the event tap could be created; nil before the first attempt.
     private var inputTapCreated: Bool?
+    /// The last screen enumeration found no displays while preflight said granted.
+    private var screenEnumerationEmpty = false
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var tasks: [Task<Void, Never>] = []
     private var displayCallbackRegistered = false
@@ -96,20 +53,11 @@ public final class SystemState {
     public static let lockPollInterval: Duration = .seconds(5)
     /// How often permissions are re-checked (design §9).
     public static let permissionPollInterval: Duration = .seconds(3)
-    /// Screenpipe's `WAKE_GRACE`.
-    public static let permissionGrace: Duration = .seconds(10)
-    /// Screenpipe's `EMIT_COOLDOWN`, for losses.
-    public static let permissionLossCooldown: Duration = .seconds(5)
-
-    private var permissionGraceUntil: ContinuousClock.Instant?
-    private var lastLoss: [Permission: ContinuousClock.Instant] = [:]
-
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "system-state")
 
     public init() {
         (events, continuation) = AsyncStream.makeStream(of: SystemEvent.self)
-        permissions = PermissionStatus(accessibility: false, inputMonitoring: false, screenRecording: false)
-        permissions = currentPermissions()
+        reporter = PermissionReporter(initial: Self.currentPermissions(inputTapCreated: nil, screenEnumerationEmpty: false))
         locked = Self.sessionIsLocked()
     }
 
@@ -163,34 +111,32 @@ public final class SystemState {
         refreshPermissions()
     }
 
+    /// Records whether the last ScreenCaptureKit enumeration found displays, as screenpipe's
+    /// `report_screen_enumeration`: none while preflight says granted means the grant isn't
+    /// effective, so Screen Recording is reported lost (subject to the grace and loss cooldown)
+    /// until an enumeration finds displays again.
+    public func reportScreenEnumeration(displaysFound: Bool) {
+        guard screenEnumerationEmpty == displaysFound else { return }
+        screenEnumerationEmpty = !displaysFound
+        refreshPermissions()
+    }
+
     public func refreshPermissions() {
-        let now = ContinuousClock.now
-        if let until = permissionGraceUntil, now < until { return }
-        let current = currentPermissions()
-        var next = permissions
-        for permission in Permission.allCases where current[permission] != permissions[permission] {
-            let lost = !current[permission]
-            if lost, let previous = lastLoss[permission], now - previous < Self.permissionLossCooldown {
-                continue
-            }
-            next[permission] = current[permission]
-            if lost { lastLoss[permission] = now }
-        }
-        guard next != permissions else { return }
-        permissions = next
+        let current = Self.currentPermissions(inputTapCreated: inputTapCreated, screenEnumerationEmpty: screenEnumerationEmpty)
+        guard let next = reporter.update(current, now: .now) else { return }
         continuation.yield(.permissionsChanged(next))
     }
 
     /// Screenpipe's `notify_wake`, armed by unlock, wake and display changes.
     private func startPermissionGrace() {
-        permissionGraceUntil = .now + Self.permissionGrace
+        reporter.startGrace(now: .now)
     }
 
-    private func currentPermissions() -> PermissionStatus {
+    private static func currentPermissions(inputTapCreated: Bool?, screenEnumerationEmpty: Bool) -> PermissionStatus {
         PermissionStatus(
             accessibility: AXIsProcessTrusted(),
             inputMonitoring: inputTapCreated == true || CGPreflightListenEventAccess(),
-            screenRecording: CGPreflightScreenCaptureAccess())
+            screenRecording: CGPreflightScreenCaptureAccess() && !screenEnumerationEmpty)
     }
 
     /// Asks macOS for a permission the first time (its prompt), and opens the System Settings pane

@@ -147,12 +147,4 @@ public struct UIEvent: Sendable, Equatable {
         let content = content.map { redact($0.truncatedUTF8(maxBytes: maxClipboardBytes)) }
         return UIEvent(stamp: stamp, context: context, kind: .clipboard(operation, content: content))
     }
-
-    /// A typed-text event with `redact` (PII removal; pass `PIIRedactor.redact`) applied to its
-    /// text, keeping its token. Screenpipe redacts a burst after it is flushed; other event kinds
-    /// are returned unchanged.
-    public func redactingText(_ redact: (String) -> String) -> UIEvent {
-        guard case .text(let text) = kind else { return self }
-        return UIEvent(token: token, stamp: stamp, context: context, browserURL: browserURL, element: element, kind: .text(redact(text)))
-    }
 }

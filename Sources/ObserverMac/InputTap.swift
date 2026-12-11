@@ -25,6 +25,9 @@ import os
 ///
 /// The tap needs Input Monitoring. One instance taps once: `start()`, then `stop()`, which ends
 /// `inputs`.
+///
+/// Guarantee: `inputs` never holds a key, move or scroll whose focus fails `allowsFocusEvents`;
+/// clicks are unchecked here and are judged by `ClickAttributor`.
 public final class InputTap: @unchecked Sendable {
     /// How much input may wait for the consumer.
     public static let bufferSize = 1024
