@@ -1,26 +1,22 @@
 /// Decides when the screen changed without input, so the capture loop can request `.visualChange`.
 ///
-/// Port of screenpipe's visual check in `event_driven_capture.rs` (`should_run_visual_check`,
-/// `quiet_activity_window_ms`, `visual_change_threshold`), with its default (performance) profile:
-/// every 3 s, while nothing else is pending, the debounce has passed and no key has gone down for
+/// Every 3 s, while nothing else is pending, the debounce has passed and no key has gone down for
 /// 6 s, the stream's latest frame (or a one-off screenshot when the stream has none) is compared
-/// with the reference, and a difference above 0.05 is a visual change. Every capture's frame also becomes the reference (`seed`), as screenpipe's
-/// `capture_can_seed_visual_comparer` allows by default.
+/// with the reference, and a difference above 0.05 is a visual change. Every capture's frame also
+/// becomes the reference (`seed`).
 public struct VisualChangeProbe: Sendable {
-    /// Screenpipe's `visual_check_interval_ms` default.
     public static let checkInterval: Duration = .seconds(3)
-    /// No key-down for this long before a check (`quiet_activity_window_ms`: twice the interval).
+    /// No key-down for this long before a check.
     public static let keyboardQuietWindow: Duration = checkInterval * 2
-    /// Screenpipe's `visual_change_threshold` default. The difference must exceed it.
+    /// The difference must exceed it.
     public static let threshold = 0.05
-    /// How long getting the probe's frame may take before the check is skipped
-    /// (screenpipe's `VISUAL_PROBE_TIMEOUT`).
+    /// How long getting the probe's frame may take before the check is skipped.
     public static let probeTimeout: Duration = .seconds(10)
 
     private var comparer = FrameComparer()
     private var lastCheckAt: ContinuousClock.Instant
 
-    /// The first check is due one interval after `now`, as screenpipe's clock starts with its loop.
+    /// The first check is due one interval after `now`.
     public init(now: ContinuousClock.Instant) {
         lastCheckAt = now
     }
@@ -36,7 +32,7 @@ public struct VisualChangeProbe: Sendable {
     }
 
     /// Runs a check against the probe's frame and returns whether the screen changed. Pass nil when
-    /// getting the frame failed or took longer than `probeTimeout`; the check still counts, as in screenpipe.
+    /// getting the frame failed or took longer than `probeTimeout`; the check still counts.
     public mutating func check(_ frame: BGRAFrame?, now: ContinuousClock.Instant) -> Bool {
         lastCheckAt = now
         guard let frame else { return false }

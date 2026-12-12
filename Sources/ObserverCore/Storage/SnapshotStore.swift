@@ -2,8 +2,8 @@ import Foundation
 
 /// Screenshot files: `<root>/YYYY-MM-DD/<epoch_ms>_m<displayID>.jpg`.
 ///
-/// The folder is the UTC day of the capture time, as screenpipe's `snapshot_writer` names it, so
-/// a retention pass can compare folder names against a UTC cutoff.
+/// The folder is the UTC day of the capture time, so a retention pass can compare folder names
+/// against a UTC cutoff.
 public struct SnapshotStore: Sendable {
     public let root: URL
 

@@ -18,8 +18,7 @@ public struct AttributedClick: Sendable, Equatable {
     }
 }
 
-/// Resolves a mouse-down to the element under it, as screenpipe's `capture_click_at_position`
-/// (`platform/macos.rs`). Runs on `AXQueue.shared`, never in the tap callback.
+/// Resolves a mouse-down to the element under it. Runs on `AXQueue.shared`, never in the tap callback.
 ///
 /// A click is dropped (nil) when, in order:
 /// - it is older than 2 s, its target pid is unknown, it is in the top 30 points (menu bar), it
@@ -33,11 +32,10 @@ public struct AttributedClick: Sendable, Equatable {
 /// Guarantee: every click it returns passes `allowsClick` for the clicked app and window, so
 /// consumers need not check it again.
 public final class ClickAttributor: Sendable {
-    /// Screenpipe's `CLICK_ATTRIBUTION_MAX_AGE`.
     public static let maxAge: Duration = .seconds(2)
-    /// Screenpipe's `validate_click_preflight` menu-bar band.
+    /// The menu-bar band at the top of the screen.
     public static let menuBarHeight = 30.0
-    /// Screenpipe's `collect_ancestor_chain` time budget; the hop limit is `ElementContext.maxAncestorHops`.
+    /// Time budget for the ancestor chain; the hop limit is `ElementContext.maxAncestorHops`.
     public static let ancestorBudget: Duration = .milliseconds(15)
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "click")
@@ -51,9 +49,8 @@ public final class ClickAttributor: Sendable {
         self.ownPID = policy.ownPID
     }
 
-    /// The age limit is checked before waiting for the AX queue, not after: screenpipe's
-    /// `validate_click_request_age` runs before taking the lock, so waiting behind another query
-    /// keeps the click instead of dropping it.
+    /// The age limit is checked before waiting for the AX queue, not after, so waiting behind
+    /// another query keeps the click instead of dropping it.
     public func attribute(_ input: RawInput) async -> AttributedClick? {
         guard ContinuousClock.now - input.uptime <= Self.maxAge else { return Self.drop("older than 2 s", input) }
         return await AXQueue.shared.run { [self] in resolve(input) }
@@ -109,8 +106,7 @@ public final class ClickAttributor: Sendable {
         return nil
     }
 
-    /// Screenpipe's `validate_click_element_pid`: the element belongs to the event's target and
-    /// not to the observer.
+    /// The element belongs to the event's target and not to the observer.
     private func isClickTarget(_ element: AXElement, pid: pid_t) -> Bool {
         guard let elementPID = element.pid else { return false }
         return elementPID == pid && elementPID != ownPID
@@ -120,8 +116,7 @@ public final class ClickAttributor: Sendable {
         window.string(kAXTitleAttribute) ?? window.string(kAXDescriptionAttribute)
     }
 
-    /// Screenpipe's `clicked_window_for_receiver`: the app window whose WindowServer id is the
-    /// mouse-down's receiver window.
+    /// The app window whose WindowServer id is the mouse-down's receiver window.
     private func receiverWindow(of input: RawInput) -> AXElement? {
         guard let wanted = input.receiverWindowID else { return nil }
         return AXElement.application(input.targetPID).elements(kAXWindowsAttribute).first { window in
@@ -129,8 +124,8 @@ public final class ClickAttributor: Sendable {
         }
     }
 
-    /// Screenpipe's `resolve_clicked_window`: `AXWindow`, else the `AXParent` chain up to an
-    /// `AXWindow`, checking each hop's pid and stopping on a cycle.
+    /// `AXWindow`, else the `AXParent` chain up to an `AXWindow`, checking each hop's pid and
+    /// stopping on a cycle.
     private func clickedWindow(of element: AXElement, pid: pid_t) -> AXElement? {
         if let window = element.element(kAXWindowAttribute) {
             return isClickTarget(window, pid: pid) ? window : nil
@@ -146,7 +141,6 @@ public final class ClickAttributor: Sendable {
         return nil
     }
 
-    /// Screenpipe's `build_click_element_context`.
     private func context(of element: AXElement, x: Double, y: Double) -> ElementContext? {
         guard var role = element.role else { return nil }
         var bounds = element.bounds
@@ -181,8 +175,8 @@ public final class ClickAttributor: Sendable {
             bounds: bounds, ancestors: ancestors)
     }
 
-    /// Screenpipe's `collect_ancestor_chain`: `AXParent` hops nearest first, each with its role and
-    /// title or description, stopping after the window, at 12 hops, or when 15 ms have passed.
+    /// `AXParent` hops nearest first, each with its role and title or description, stopping after
+    /// the window, at 12 hops, or when 15 ms have passed.
     static func ancestors(of element: AXElement) -> [AncestorHop] {
         let start = ContinuousClock.now
         var chain: [AncestorHop] = []

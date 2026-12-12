@@ -111,7 +111,7 @@ import Testing
 
     // MARK: Idle
 
-    /// The spec scenario, run as screenpipe's loop: a pass every 250 ms with nothing drained.
+    /// The spec scenario, run as the capture loop does: a pass every 250 ms with nothing drained.
     @Test func readingWithoutInputGivesIdleCaptures() {
         var scheduler = CaptureScheduler(now: at(0))
         var idles = 0
@@ -142,7 +142,7 @@ import Testing
         #expect(scheduler.pollActivity(now: at(2500)) == TriggerRequest(.typingPause, tokens: [held]))
     }
 
-    /// Screenpipe checks idle before the pending checkpoint; the held tokens join the idle capture.
+    /// Idle is checked before the held checkpoint; the held tokens join the idle capture.
     @Test func idleComesBeforeTheHeldCheckpoint() {
         var scheduler = scheduler(lastCaptureMs: 0)
         let held = UUID()
@@ -166,7 +166,7 @@ import Testing
         #expect(scheduler.decide(TriggerRequest(.visualChange), now: at(1200)) == .capture(TriggerRequest(.visualChange)))
     }
 
-    /// Screenpipe parity: outside meetings, a video with unchanged window text is deduped.
+    /// A video with unchanged window text is deduped.
     @Test func visualChangeWithUnchangedTextIsNotStored() {
         var scheduler = scheduler()
         scheduler.recordStored(hash: 42, now: at(1000))

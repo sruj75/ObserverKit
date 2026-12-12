@@ -64,7 +64,7 @@ import Testing
         #expect(buffer.deadline == at(1_000))
     }
 
-    /// screenpipe `target_pid_change_splits_bursts`: unattributed ticks over two apps never merge.
+    /// Unattributed ticks over two apps never merge.
     @Test func targetPIDChangeSplits() {
         var buffer = ScrollBuffer()
         _ = buffer.push(tick(ms: 0, dy: -10, pid: 200), now: at(0))
@@ -97,7 +97,6 @@ import Testing
         #expect(tick(ms: 0, pid: pid, focusedPID: 100).context == context("Safari"))
     }
 
-    /// screenpipe `saturates_delta_sums_into_i16`.
     @Test func saturatesDeltaSumsIntoInt16() {
         var buffer = ScrollBuffer(gap: .seconds(10), maxBurst: .seconds(3_600))
         for i in 0..<40 {

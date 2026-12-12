@@ -3,10 +3,6 @@ schema: spec-driven
 context: |
   Neuroprod Observer: a native macOS menu bar app written in Swift (no Dock icon).
   Targets macOS only; no cross-platform abstractions.
-  Uses screenpipe's capture engine as a reference design only: no code, runtime, or data
-  dependency on screenpipe, and screenpipe's tools never need to read our database.
-  Where we store the same thing screenpipe does, reuse its table, column, and event names
-  so upstream improvements are easy to compare and port; omit anything we don't use.
   All data stays local; nothing leaves the machine.
   Privacy is a hard requirement: never record password fields, secure input, or denylisted apps,
   and pausing must produce no UI events and no frames.

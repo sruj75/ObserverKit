@@ -42,14 +42,13 @@ struct TestImage {
         TestImage(width, height) { _, _ in (r, g, b) }
     }
 
-    /// Screenpipe's `create_gradient_image`.
     static func gradient(_ width: Int, _ height: Int) -> TestImage {
         TestImage(width, height) { x, y in
             (UInt8(Float(x) / Float(width) * 255), UInt8(Float(y) / Float(height) * 255), 128)
         }
     }
 
-    /// Screenpipe's `create_text_pattern_image`: dark "characters" on every other 20 px line.
+    /// Dark "characters" on every other 20 px line.
     static func textPattern(_ width: Int, _ height: Int, seed: Int) -> TestImage {
         TestImage(width, height) { x, y in
             let isTextLine = (y / 20) % 2 == 0

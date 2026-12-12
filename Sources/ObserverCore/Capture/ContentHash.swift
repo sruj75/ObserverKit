@@ -1,8 +1,7 @@
 /// Hash of a frame's window text, used for dedup and stored in `frames.content_hash`.
 ///
-/// FNV-1a 64 over the UTF-8 bytes, as a bit-cast `Int64`. Screenpipe uses Rust's `DefaultHasher`,
-/// whose values are not stable across releases; Swift's `Hasher` is seeded per process. FNV-1a is
-/// stable, and dedup only compares hashes for equality, so behavior is the same.
+/// FNV-1a 64 over the UTF-8 bytes, as a bit-cast `Int64`. Stable across launches, unlike Swift's
+/// per-process seeded `Hasher`, so stored hashes stay comparable.
 public enum ContentHash {
     public static func of(_ text: String) -> Int64 {
         var hash = FNV1a()
@@ -13,7 +12,7 @@ public enum ContentHash {
     }
 }
 
-/// Incremental FNV-1a 64. Used where screenpipe hashes with `DefaultHasher` and only equality matters.
+/// Incremental FNV-1a 64, for hashes compared only for equality.
 struct FNV1a {
     private(set) var value: UInt64 = 0xcbf2_9ce4_8422_2325
 

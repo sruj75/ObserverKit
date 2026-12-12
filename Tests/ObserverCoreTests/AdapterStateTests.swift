@@ -26,7 +26,7 @@ import Testing
     }
 }
 
-/// `ClipboardMonitor`'s poll watermark (screenpipe's `run_clipboard_poller`).
+/// `ClipboardMonitor`'s poll watermark.
 @Suite struct ClipboardPollWatermarkTests {
     @Test func unchangedCountIsNotRead() {
         var watermark = ClipboardPollWatermark(seed: 5)
@@ -71,7 +71,7 @@ import Testing
     }
 }
 
-/// `SystemState`'s permission reporting (screenpipe's `permission_monitor`).
+/// `SystemState`'s permission reporting.
 @Suite struct PermissionReporterTests {
     private static let all = PermissionStatus(accessibility: true, inputMonitoring: true, screenRecording: true)
     private static func without(_ permissions: Permission...) -> PermissionStatus {
@@ -131,7 +131,7 @@ import Testing
     }
 }
 
-/// `FocusTracker`'s emit rule (screenpipe's `emit_focus_state`).
+/// `FocusTracker`'s emit rule.
 @Suite struct FocusTransitionsTests {
     private typealias Emits = FocusTransitions.Emits
 
@@ -179,7 +179,7 @@ import Testing
         }
         _ = focus("Safari", 10, "Apple")
         #expect(focus("1Password", 20, nil, allowed: false) == .none)
-        // Screenpipe stays silent here; the spec asks for an app_switch on every app change.
+        // The spec asks for an app_switch on every app change, including back from an excluded app.
         #expect(focus("Safari", 10, "Apple") == Emits(appSwitch: true, windowFocus: true))
     }
 

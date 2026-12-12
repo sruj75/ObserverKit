@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import ObserverCore
 
-/// Ports of screenpipe's catalog tests in `incognito/macos.rs`.
 @Suite struct BrowserAutomationTargetTests {
     @Test(arguments: [
         ("Google Chrome", "Google Chrome"),
@@ -65,7 +64,6 @@ import Testing
     }
 }
 
-/// Ports of screenpipe's `NativeQueryCache` tests in `incognito/macos.rs`.
 @Suite struct BrowserIncognitoCacheTests {
     private let t0 = ContinuousClock.now
     private func at(_ seconds: Double) -> ContinuousClock.Instant { t0 + .milliseconds(Int(seconds * 1000)) }

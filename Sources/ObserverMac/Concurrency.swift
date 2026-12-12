@@ -13,9 +13,8 @@ extension DispatchQueue {
 /// Runs `work`, giving up after `limit`: nil on timeout; `work`'s error is rethrown.
 ///
 /// The work is abandoned, not cancelled: ScreenCaptureKit and AX calls ignore cancellation and
-/// sometimes never complete (after wake or a display change), as screenpipe's `tokio::timeout`
-/// around blocking calls. A result that arrives late goes to `onLate`; callers make sure it has no
-/// other effect.
+/// sometimes never complete (after wake or a display change). A result that arrives late goes to
+/// `onLate`; callers make sure it has no other effect.
 public func withDeadline<T: Sendable>(
     _ limit: Duration,
     onLate: @escaping @Sendable (T) -> Void = { _ in },

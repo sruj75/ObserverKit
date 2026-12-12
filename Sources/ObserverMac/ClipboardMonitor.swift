@@ -13,32 +13,28 @@ public struct ClipboardCapture: Sendable, Equatable {
     public var timestamp: Date
 }
 
-/// Reads the pasteboard for clipboard events, as screenpipe's clipboard worker and poller
-/// (`platform/macos.rs`, `clipboard_delivery.rs`, `input_focus.rs`).
+/// Reads the pasteboard for clipboard events.
 ///
 /// - `request(_:)` handles Cmd+C/X/V: it waits the operation's delay (50 ms for copy and cut). At
-///   most 4 requests wait; more are dropped, as screenpipe's bounded worker queue does.
+///   most 4 requests wait; more are dropped.
 /// - A 750 ms `changeCount` poll, seeded at `start()`, reports changes made any other way as `p`.
 ///   It runs without Input Monitoring. Its watermark advances only when a read saw the pasteboard
 ///   (or the focus refused it), so an unstable read is retried on the next tick.
 /// - Each read: the focus must pass `allowsFocusEvents` before the read, and the focus snapshot
-///   must be unchanged after it (`with_allowed_focus`); then a stable read (the change count equal
-///   before and after, up to 3 tries); then `ClipboardGate`, so a change is delivered once and the
-///   watermark advances only on delivery.
+///   must be unchanged after it; then a stable read (the change count equal before and after, up to
+///   3 tries); then `ClipboardGate`, so a change is delivered once and the watermark advances only
+///   on delivery.
 /// - Requests and poll ticks run one at a time on one serial queue, so a read and its admission
-///   can't be overtaken by a newer read (screenpipe holds its delivery lock across both).
+///   can't be overtaken by a newer read.
 /// - `changeCount` is read on that queue. Only the string read hops to the main thread, which
 ///   AppKit requires for it. If the main thread doesn't answer within 2 s, the event is still
-///   recorded without text and content reading is off for the session, as screenpipe's
-///   `get_clipboard` does (`CLIPBOARD_MAIN_QUEUE_TIMEOUT`).
+///   recorded without text and content reading is off for the session.
 ///
 /// Guarantee: `captures` holds only changes made while the focus passed `allowsFocusEvents` and
 /// stayed the same through the read, each change once. Consumers need not check the focus again.
 public final class ClipboardMonitor: @unchecked Sendable {
-    /// Screenpipe's `CLIPBOARD_POLL_INTERVAL_MS`.
     public static let pollInterval: Duration = .milliseconds(750)
     public static let readTimeout: DispatchTimeInterval = .seconds(2)
-    /// Screenpipe's worker queue bound.
     public static let maxWaitingRequests = 4
 
     public let captures: AsyncStream<ClipboardCapture>
@@ -116,7 +112,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
 
     // MARK: On `queue`
 
-    /// Screenpipe's `run_clipboard_poller` tick; `ClipboardPollWatermark` decides.
+    /// A poll tick; `ClipboardPollWatermark` decides.
     private func poll() {
         let current = NSPasteboard.general.changeCount
         let allowed = policy.allowsFocusEvents(focus().privacyTarget)

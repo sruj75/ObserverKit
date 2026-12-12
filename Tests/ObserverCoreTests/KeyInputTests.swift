@@ -18,7 +18,7 @@ import Testing
         #expect(key("\r", keyCode: 999) == .text("\n"))
     }
 
-    /// Keypad Enter reports U+0003; screenpipe does not add it to text either.
+    /// Keypad Enter reports U+0003, which is not text.
     @Test func keypadEnterIsNotText() {
         #expect(key("\u{03}", keyCode: 76) == nil)
     }

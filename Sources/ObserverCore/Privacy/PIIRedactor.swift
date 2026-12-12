@@ -1,44 +1,38 @@
 import Foundation
 
-/// Removes personal data and secrets from captured text: a port of screenpipe's `pii_removal.rs`
-/// (`remove_pii`).
+/// Removes personal data and secrets from captured text.
 ///
 /// Each match is replaced with its bracketed tag, such as `[EMAIL]`. A password keyword followed by
 /// `:` or `=` keeps the keyword, and only the value becomes `[PASSWORD]`.
 ///
-/// The patterns and their order are copied verbatim, including screenpipe's duplicate GitHub,
-/// OpenAI and Anthropic entries, because the order decides which tag wins when patterns overlap.
-/// They run on ICU (`NSRegularExpression`), whose `\b`, `\d` and leftmost-first alternation behave
-/// like Rust's `regex` crate for these patterns.
+/// The order of `patterns` decides which tag wins when patterns overlap, so the older, broader
+/// GitHub, OpenAI and Anthropic entries stay after the specific ones.
 public enum PIIRedactor {
     /// Returns `text` with every PII match replaced by its tag, or `text` unchanged when nothing matches.
     ///
-    /// Screenpipe's algorithm:
-    /// 1. Find which patterns match the original text (its `RegexSet` pass).
+    /// 1. Find which patterns match the original text.
     /// 2. Replace password-context values with `[PASSWORD]`.
     /// 3. Run each pattern that matched in step 1, in list order, on the progressively sanitized text.
     ///
-    /// A pattern that only matches after an earlier replacement is therefore not applied, as in screenpipe.
+    /// A pattern that only matches after an earlier replacement is therefore not applied.
     public static func redact(_ text: String) -> String {
         let matched = patterns.filter { $0.regex.matches(text) }
         guard !matched.isEmpty else { return text }
 
         var sanitized = passwordContext.replacing(in: text, template: "$1[PASSWORD]")
         for pattern in matched where pattern.tag != passwordContextTag {
-            // These patterns consume the delimiter after the token, because Rust's regex has no
-            // look-around. Screenpipe writes that delimiter back after the tag.
+            // These patterns consume the delimiter after the token; write it back after the tag.
             let template = delimiterCapturingTags.contains(pattern.tag) ? "[\(pattern.tag)]$1" : "[\(pattern.tag)]"
             sanitized = pattern.regex.replacing(in: sanitized, template: template)
         }
         return sanitized
     }
 
-    /// Whether any pattern matches (screenpipe's `contains_pii`).
     static func containsPII(_ text: String) -> Bool {
         patterns.contains { $0.regex.matches(text) }
     }
 
-    /// The tag of the first pattern that matches (screenpipe's `get_pii_type`).
+    /// The tag of the first pattern that matches.
     static func piiType(_ text: String) -> String? {
         patterns.first { $0.regex.matches(text) }?.tag
     }
@@ -62,7 +56,6 @@ public enum PIIRedactor {
         #"(?i)((?:master\s+)?(?:password|passcode|passphrase|pin|secret\s*key|unlock\s*code|security\s*code)[\s]*[:=][\s]*)(\S+)"#
     )
 
-    /// Screenpipe's `PII_PATTERNS`, in order.
     static let patterns: [Pattern] = [
         // Financial
         (#"\b(?:\d{4}[-\s]?){3}\d{4}\b"#, "CREDIT_CARD"),
@@ -71,7 +64,7 @@ public enum PIIRedactor {
         // Contact info
         (#"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"#, "EMAIL"),
         // Phone numbers need a country code, a parenthesized area code, or separators;
-        // bare digit runs are IDs, not phones (screenpipe #2340).
+        // bare digit runs are IDs, not phones.
         (#"\+\d{1,3}[-.\s]?\(?[2-9]\d{2}\)?[-.\s]?\d{3}[-.\s]?\d{4}|\(?[2-9]\d{2}\)[-.\s]?\d{3}[-.\s]?\d{4}|[2-9]\d{2}[-.\s]\d{3}[-.\s]\d{4}"#, "PHONE"),
         // IPv4
         (#"\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b"#, "IP_ADDRESS"),

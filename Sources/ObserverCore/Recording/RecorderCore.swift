@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the user lets the Recorder record, with screenpipe's defaults (design §9).
+/// What the user lets the Recorder record.
 public struct RecorderSettings: Sendable, Equatable {
     public var recordTypedText: Bool
     public var captureKeystrokes: Bool
@@ -41,9 +41,8 @@ public enum GateChange: Sendable, Equatable {
     case closed
 }
 
-/// Turns input, focus and clipboard activity into events and capture triggers: the decisions of
-/// screenpipe's recorder (`key-down flow`, `text_buffer.rs`, `scroll.rs`, the move throttle),
-/// without timers or I/O. The Recorder actor arms a timer for `deadline` and runs the outputs.
+/// Turns input, focus and clipboard activity into events and capture triggers, without timers or
+/// I/O. The Recorder actor arms a timer for `deadline` and runs the outputs.
 ///
 /// Privacy is enforced where the data is read, so this type does not check it again:
 /// - `InputTap` never delivers a key, move or scroll whose focus fails `allowsFocusEvents`.
@@ -123,7 +122,7 @@ public struct RecorderCore: Sendable {
                     outputs += textEnded(burst)
                 }
             } else if settings.captureKeystrokes {
-                // Screenpipe's key-down flow: a key that adds no text is a `key` event.
+                // A key that adds no text is a `key` event.
                 let event = UIEvent(stamp: stamp, context: context, kind: .key(keyCode: keyCode, modifiers: input.modifiers))
                 outputs += [.event(event), .trigger(TriggerRequest(.keyPress, tokens: [event.token]))]
             }
@@ -232,7 +231,7 @@ public struct RecorderCore: Sendable {
         [.event(gesture), .trigger(TriggerRequest(.scrollStop, tokens: [gesture.token]))]
     }
 
-    /// Screen points to stored integers, truncated as screenpipe's `as i32`.
+    /// Screen points to stored integers: clamped to `Int32` and truncated toward zero.
     static func coordinate(_ value: Double) -> Int {
         guard value.isFinite else { return 0 }
         return Int(max(Double(Int32.min), min(Double(Int32.max), value)).rounded(.towardZero))

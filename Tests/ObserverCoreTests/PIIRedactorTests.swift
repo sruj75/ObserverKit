@@ -2,8 +2,6 @@ import Foundation
 import Testing
 @testable import ObserverCore
 
-/// Ports of screenpipe's `pii_removal.rs` tests. The `text_json` tests (no such API here) and the
-/// timing tests (flaky on shared CI) are left out.
 @Suite struct PIIRedactorTests {
     private func redact(_ text: String) -> String { PIIRedactor.redact(text) }
     private func containsPII(_ text: String) -> Bool { PIIRedactor.containsPII(text) }
@@ -39,7 +37,7 @@ import Testing
         #expect(containsPII("user.name+tag@domain.co.uk"))
     }
 
-    /// A pipe in the TLD position is not an email (screenpipe fixed `[A-Z|a-z]`).
+    /// A pipe in the TLD position is not an email.
     @Test func emailTLDIsLettersOnly() {
         #expect(!containsPII("x@y.c|m"))
         #expect(!containsPII("user@host.a|b"))
@@ -434,7 +432,7 @@ import Testing
 
     // MARK: Coverage of the remaining tags
 
-    /// One sample per tag not exercised by the ported screenpipe tests above.
+    /// One sample per tag not exercised above.
     @Test(arguments: [
         ("AIza" + String(repeating: "A", count: 35), "GOOGLE_API_KEY"),
         ("hf_" + String(repeating: "a", count: 34), "HUGGINGFACE_TOKEN"),
@@ -480,7 +478,7 @@ import Testing
         )
         #expect(element.value == "reply to [EMAIL]")
         #expect(element.ancestors == [AncestorHop(role: "AXWindow", name: "Inbox — [EMAIL]")])
-        // Screenpipe does not redact element names.
+        // Element names are not redacted.
         #expect(element.name == "jane@example.com")
     }
 

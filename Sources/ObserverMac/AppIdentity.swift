@@ -1,17 +1,16 @@
 import AppKit
 import Darwin
 
-/// App names, with screenpipe's two sources.
+/// App names, from two sources.
 ///
 /// - The recorder (focus events, the input focus, clicks) names an app by its process name, read
-///   with libproc's `proc_name`, as screenpipe's `process_name_for_pid`. It is stable and not
-///   localized, so "Keychain Access" matches the excluded list on any system language.
-/// - Frames (the window walk) and the screenshot exclusion use the localized display name, as
-///   screenpipe's tree walker (`localized_app_metadata_for_pid`) and its window list
-///   (`kCGWindowOwnerName`) do.
+///   with libproc's `proc_name`. It is stable and not localized, so "Keychain Access" matches the
+///   excluded list on any system language.
+/// - Frames (the window walk) and the screenshot exclusion use the localized display name, which
+///   is also what the window list reports (`kCGWindowOwnerName`).
 ///
 /// The two agree for most apps (Safari, Mail, Notes, Google Chrome); `EventWriter`'s frame-link
-/// guard compares them, as screenpipe's `UpdateUiEventFrameId` does.
+/// guard compares them.
 public enum AppIdentity {
     /// The app's display name, or nil when the pid has no running app or no name.
     public static func name(pid: pid_t) -> String? {
@@ -22,7 +21,7 @@ public enum AppIdentity {
     }
 
     /// The process name from `proc_name` ("Cursor", "Keychain Access"), trimmed; nil when the
-    /// pid is gone or has none (screenpipe's `process_name_for_pid` and `decode_process_name`).
+    /// pid is gone or has none.
     public static func processName(pid: pid_t) -> String? {
         guard pid > 0 else { return nil }
         var buffer = [CChar](repeating: 0, count: 1024)
@@ -33,8 +32,7 @@ public enum AppIdentity {
         return name.isEmpty ? nil : name
     }
 
-    /// The recorder's name for the focused app: the process name, else "pid-<pid>", as
-    /// screenpipe's `get_focused_app_info`.
+    /// The recorder's name for the focused app: the process name, else "pid-<pid>".
     public static func recorderName(pid: pid_t) -> String {
         processName(pid: pid) ?? "pid-\(pid)"
     }

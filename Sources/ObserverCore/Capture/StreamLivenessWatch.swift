@@ -1,13 +1,11 @@
 /// Detects a frozen screen stream from its delivery sequence, so the capturer can rebuild it.
 ///
-/// Port of screenpipe's `StreamLivenessWatch`. A live ScreenCaptureKit stream calls back at its frame
-/// interval even on a static screen (idle-status samples), and the sequence counts every callback.
-/// A sequence that stays flat across captures for 4 s means the callback has wedged and the latest
-/// frame is stale. Recoveries are at least 30 s apart.
+/// A live ScreenCaptureKit stream calls back at its frame interval even on a static screen
+/// (idle-status samples), and the sequence counts every callback. A sequence that stays flat across
+/// captures for 4 s means the callback has wedged and the latest frame is stale. Recoveries are at
+/// least 30 s apart.
 public struct StreamLivenessWatch: Sendable {
-    /// Screenpipe's `STREAM_STALL_TIMEOUT`.
     public static let stallTimeout: Duration = .seconds(4)
-    /// Screenpipe's `STREAM_RECOVERY_COOLDOWN`.
     public static let recoveryCooldown: Duration = .seconds(30)
 
     private var lastSequence: UInt64?

@@ -39,23 +39,23 @@ public struct PixelRect: Sendable, Equatable {
     }
 }
 
-/// Display and image geometry for screen capture, ported from screenpipe.
+/// Display and image geometry for screen capture.
 public enum DisplayGeometry {
-    /// The display that owns a window: the one containing the window's center, with half-open edges
-    /// (screenpipe's `focused_window_is_on_monitor`). Nil for a missing or degenerate window.
+    /// The display that owns a window: the one containing the window's center, with half-open
+    /// edges. Nil for a missing or degenerate window.
     public static func display<ID>(owning window: ScreenRect?, displays: [(id: ID, frame: ScreenRect)]) -> ID? {
         guard let window, window.isUsable else { return nil }
         return display(at: window.x + window.width / 2, window.y + window.height / 2, displays: displays)
     }
 
-    /// The first display containing a point, with half-open edges (screenpipe's `pick_monitor`,
-    /// used with the cursor when there is no focused window).
+    /// The first display containing a point, with half-open edges. Used with the cursor when
+    /// there is no focused window.
     public static func display<ID>(at x: Double, _ y: Double, displays: [(id: ID, frame: ScreenRect)]) -> ID? {
         displays.first { $0.frame.contains(x: x, y: y) }?.id
     }
 
-    /// A display's native size in pixels: its size in points times its pixel scale, rounded
-    /// (screenpipe's `display_configuration`). Nil when either side is 0 or above 16384.
+    /// A display's native size in pixels: its size in points times its pixel scale, rounded.
+    /// Nil when either side is 0 or above 16384.
     public static func nativePixelSize(points: ScreenRect, scale: Double) -> (width: Int, height: Int)? {
         let width = (points.width * scale).rounded()
         let height = (points.height * scale).rounded()
@@ -63,25 +63,21 @@ public enum DisplayGeometry {
         return (Int(width), Int(height))
     }
 
-    /// Screenpipe's `max_snapshot_width`.
     public static let maxSnapshotWidth = 1920
 
     /// The stored JPEG's size: unchanged up to `maxWidth`, else `maxWidth` wide with the height
-    /// scaled to keep the aspect ratio, rounded and at least 1 (the `image` crate's resize, which
-    /// screenpipe's `snapshot_writer` uses).
+    /// scaled to keep the aspect ratio, rounded and at least 1.
     public static func snapshotSize(width: Int, height: Int, maxWidth: Int = maxSnapshotWidth) -> (width: Int, height: Int) {
         guard maxWidth > 0, width > maxWidth else { return (width, height) }
         let scaled = (Double(height) * Double(maxWidth) / Double(width)).rounded()
         return (maxWidth, max(1, Int(scaled)))
     }
 
-    /// Screenpipe's `MIN_WINDOW_CROP_PX`.
     public static let minWindowCropPixels = 64
 
-    /// The pixel region of a captured display image showing the focused window, for OCR. The
-    /// window is normalized to the display (both in points), scaled to the image's pixels and
-    /// rounded (`normalized_window_bounds` and the capture loop's scaling), then clamped to the
-    /// image (`clamp_window_crop`). Nil means "use the whole image": no usable window, a crop under
+    /// The pixel region of a captured display image showing the focused window, for OCR. The window
+    /// is normalized to the display (both in points), scaled to the image's pixels and rounded,
+    /// then clamped to the image. Nil means "use the whole image": no usable window, a crop under
     /// 64 px on either side after clamping, or a window covering the whole image.
     public static func windowCrop(window: ScreenRect?, display: ScreenRect, imageWidth: Int, imageHeight: Int) -> PixelRect? {
         guard let window, window.isUsable, display.isUsable, imageWidth > 0, imageHeight > 0 else { return nil }
@@ -92,7 +88,6 @@ public enum DisplayGeometry {
         return clampCrop(x: x, y: y, width: width, height: height, imageWidth: imageWidth, imageHeight: imageHeight)
     }
 
-    /// Screenpipe's `clamp_window_crop`.
     static func clampCrop(x: Int, y: Int, width: Int, height: Int, imageWidth: Int, imageHeight: Int) -> PixelRect? {
         guard imageWidth > 0, imageHeight > 0 else { return nil }
         let x0 = max(x, 0)

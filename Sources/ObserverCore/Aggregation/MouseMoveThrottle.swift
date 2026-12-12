@@ -1,5 +1,5 @@
 /// Decides which pointer movements become `move` events: only those at least `threshold` points
-/// from the last recorded position, as screenpipe's tap does (`mouse_move_threshold`, seeded at (0, 0)).
+/// from the last recorded position, starting from (0, 0).
 public struct MouseMoveThrottle: Sendable {
     public let threshold: Double
     private var lastX = 0.0

@@ -1,6 +1,6 @@
 import Foundation
 
-/// `ui_events.event_type` values, named as in screenpipe.
+/// `ui_events.event_type` values.
 public enum EventType: String, Sendable, CaseIterable {
     case click
     case move
@@ -14,7 +14,7 @@ public enum EventType: String, Sendable, CaseIterable {
 
 /// The app and window an event is attributed to.
 ///
-/// Equality is screenpipe's "same target" test for typing and scroll bursts: app name and window title.
+/// Equality is the "same target" test for typing and scroll bursts: app name and window title.
 public struct EventContext: Sendable, Equatable {
     public var appName: String?
     public var windowTitle: String?
@@ -39,10 +39,8 @@ public struct EventStamp: Sendable, Equatable {
     }
 }
 
-/// One semantic UI event, destined for a `ui_events` row. Mirrors screenpipe's `UiEvent`;
-/// `columns` maps it to the stored row.
+/// One semantic UI event, destined for a `ui_events` row; `columns` maps it to the stored row.
 public struct UIEvent: Sendable, Equatable {
-    /// Byte limits screenpipe applies to window titles and clipboard text.
     public static let maxWindowTitleBytes = 200
     public static let maxClipboardBytes = 1000
 
@@ -61,11 +59,11 @@ public struct UIEvent: Sendable, Equatable {
         case clipboard(ClipboardOperation, content: String?)
     }
 
-    /// In-memory id linking this event to the capture trigger it causes (screenpipe's correlation id); never stored.
+    /// In-memory id linking this event to the capture trigger it causes; never stored.
     public let token: UUID
     public let stamp: EventStamp
     public let context: EventContext
-    /// URL of the clicked browser window. Screenpipe sets it only on clicks, so only `click(...)` takes one.
+    /// URL of the clicked browser window; only `click(...)` takes one.
     public let browserURL: String?
     public let element: ElementContext?
     public let kind: Kind
@@ -120,9 +118,9 @@ public struct UIEvent: Sendable, Equatable {
         )
     }
 
-    /// The frontmost app changed. Its name goes to `app_name` and `text_content`, its pid to `app_pid`;
-    /// like screenpipe, the row has no window title. `element` is the focused element
-    /// (built with `maxValueBytes: ElementContext.maxFocusedValueBytes`).
+    /// The frontmost app changed. Its name goes to `app_name` and `text_content`, its pid to
+    /// `app_pid`; the row has no window title. `element` is the focused element (built with
+    /// `maxValueBytes: ElementContext.maxFocusedValueBytes`).
     public static func appSwitch(name: String, pid: Int32, element: ElementContext? = nil, stamp: EventStamp) -> UIEvent {
         UIEvent(stamp: stamp, context: EventContext(appName: name), element: element, kind: .appSwitch(pid: pid))
     }
@@ -138,8 +136,7 @@ public struct UIEvent: Sendable, Equatable {
         )
     }
 
-    /// A clipboard operation. The content is truncated to 1000 bytes and then passed through
-    /// `redact` (PII removal, `PIIRedactor.redact` by default), in screenpipe's order.
+    /// A clipboard operation. The content is truncated to 1000 bytes, then redacted.
     public static func clipboard(
         _ operation: ClipboardOperation, content: String?, context: EventContext, stamp: EventStamp,
         redact: (String) -> String = PIIRedactor.redact

@@ -2,7 +2,7 @@ import AppKit
 import ObserverCore
 import ObserverMac
 
-/// The status item and its menu (task 8.1, observer-app spec).
+/// The status item and its menu.
 ///
 /// - The icon shows `RecordingIndicator`: recording, paused, or a permission missing.
 /// - The menu holds: today's counts, Pause/Resume, "Record Typed Text", a row per permission

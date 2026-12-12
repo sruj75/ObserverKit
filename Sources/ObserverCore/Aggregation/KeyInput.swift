@@ -5,12 +5,11 @@ public enum TypedKey: Sendable, Equatable {
     case backspace
 }
 
-/// Turns a key-down into typed text, following screenpipe's rules.
+/// Turns a key-down into typed text.
 ///
 /// Characters come from the event's unicode string, so the keyboard layout is already applied.
-/// Keypad Enter reports U+0003 and so is not text, as in screenpipe. A key-down this filter
-/// rejects (a Cmd/Ctrl chord, or a key with no text) is recorded as a `key` event when key
-/// recording is on.
+/// Keypad Enter reports U+0003 and so is not text. A key-down this filter rejects (a Cmd/Ctrl
+/// chord, or a key with no text) is recorded as a `key` event when key recording is on.
 public enum TextInputFilter {
     static let backspaceKeyCode: UInt16 = 51
     static let returnKeyCode: UInt16 = 36
@@ -45,7 +44,7 @@ public enum TextInputFilter {
     }
 }
 
-/// A clipboard operation, stored as its ASCII code in `ui_events.modifiers` (screenpipe's encoding).
+/// A clipboard operation, stored as its ASCII code in `ui_events.modifiers`.
 public enum ClipboardOperation: Character, Sendable, CaseIterable {
     case copy = "c"
     case cut = "x"

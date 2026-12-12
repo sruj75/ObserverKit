@@ -1,17 +1,15 @@
 import ApplicationServices
 import ObserverCore
 
-/// Reads the page URL of a browser window from Accessibility, as screenpipe's
-/// `clicked_window_browser_url` and `extract_browser_url` do, cheapest first:
+/// Reads the page URL of a browser window from Accessibility, cheapest first:
 /// 1. `AXDocument` on the window, if http(s) (Safari, Chrome, Edge).
 /// 2. `AXURL` of the first `AXWebArea` below the window, if http(s) (every Chromium browser).
 /// 3. A URL-like address-bar value within 5 levels, outside web areas.
 ///
-/// Screenpipe's Arc-only AppleScript tier is not ported: it needs its own Automation grant, and
-/// tier 2 already covers Arc.
+/// Arc needs no AppleScript lookup, which would take its own Automation grant: step 2 covers it.
 enum BrowserURLReader {
-    /// Every read below the window is capped at `AXElement.metadataTimeout` (screenpipe's
-    /// `find_url_in_children`), also when the window comes from a walk.
+    /// Every read below the window is capped at `AXElement.metadataTimeout`, also when the window
+    /// comes from a walk.
     static func url(of window: AXElement) -> String? {
         let window = window.withTimeout(AXElement.metadataTimeout)
         if let document = window.string(AXAttribute.document), BrowserURLRules.isHTTPURL(document) {

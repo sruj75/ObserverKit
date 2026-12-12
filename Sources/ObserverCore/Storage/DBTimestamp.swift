@@ -2,8 +2,7 @@ import Foundation
 
 /// Timestamp text stored in `frames.timestamp` and `ui_events.timestamp`.
 ///
-/// ISO-8601 in UTC with milliseconds (`2026-12-05T10:00:00.123Z`). Screenpipe stores RFC 3339 text
-/// (`to_rfc3339()`: `+00:00` and a variable number of fraction digits); a fixed width with `Z` sorts
+/// ISO-8601 in UTC with milliseconds (`2026-12-05T10:00:00.123Z`). A fixed width with `Z` sorts
 /// lexically in time order, so range queries can compare strings. Milliseconds are truncated, never
 /// rounded up into the next second.
 public enum DBTimestamp {
@@ -16,8 +15,7 @@ public enum DBTimestamp {
         )
     }
 
-    /// The UTC calendar day (`YYYY-MM-DD`): the snapshot folder name, as screenpipe's
-    /// `snapshot_writer` names folders from the UTC capture time.
+    /// The UTC calendar day (`YYYY-MM-DD`), used as the snapshot folder name.
     public static func utcDay(_ date: Date) -> String {
         let t = utc(split(date).seconds)
         return String(format: "%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday)

@@ -10,19 +10,19 @@ import Testing
         #expect(!policy.shouldCaptureApp(app.uppercased()))
     }
 
-    /// Screenpipe's `test_app_exclusion` ("1password 7") and other substring matches.
+    /// Substring matches, such as "1password 7".
     @Test(arguments: ["1Password 8", "1password 7", "bitwarden", "KeePassXC Beta"])
     func matchesCaseInsensitiveSubstring(app: String) {
         #expect(!policy.shouldCaptureApp(app))
     }
 
-    /// Apple's Passwords app is not on screenpipe's list.
+    /// Apple's Passwords app is not on the default list.
     @Test(arguments: ["Passwordless Demo", "Pass", "Notes", "Keychain", "Safari", "Dash", "Passwords"])
     func lookalikesAreCaptured(app: String) {
         #expect(policy.shouldCaptureApp(app))
     }
 
-    /// Screenpipe's `MissingAppName`: an unknown app is not captured.
+    /// An unknown app is not captured.
     @Test(arguments: [nil, "", "   "] as [String?])
     func unknownAppIsNotCaptured(app: String?) {
         #expect(!policy.shouldCaptureApp(app))
@@ -42,7 +42,6 @@ import Testing
     }
 }
 
-/// Ports of screenpipe's `incognito/titles.rs` tests.
 @Suite struct PrivateBrowsingTitleTests {
     @Test(arguments: [
         "New Tab - Google Chrome (Incognito)",
@@ -96,8 +95,7 @@ import Testing
 }
 
 @Suite struct PasswordFieldTests {
-    /// Screenpipe's `test_password_field_detection`.
-    @Test func screenpipeCases() {
+    @Test func commonCases() {
         #expect(PrivacyPolicy.isPasswordField(role: "AXSecureTextField", name: nil))
         #expect(PrivacyPolicy.isPasswordField(role: "PasswordBox", name: nil))
         #expect(PrivacyPolicy.isPasswordField(role: nil, name: "Enter Password"))
@@ -110,7 +108,6 @@ import Testing
         #expect(PrivacyPolicy.isPasswordField(role: role, name: nil))
     }
 
-    /// The role check is case-sensitive, as in screenpipe.
     @Test func roleCheckIsCaseSensitive() {
         #expect(!PrivacyPolicy.isPasswordField(role: "AXpasswordish", name: nil))
     }
@@ -131,8 +128,8 @@ import Testing
         #expect(!PrivacyPolicy.isPasswordField(role: "AXTextField", name: name))
     }
 
-    /// "pin" is a plain substring in screenpipe's list, so this over-matches; it only loses data.
-    @Test func pinSubstringOverMatchesLikeScreenpipe() {
+    /// "pin" is a plain substring, so this over-matches; it only loses data.
+    @Test func pinSubstringOverMatches() {
         #expect(PrivacyPolicy.isPasswordField(role: "AXTextField", name: "Shipping address"))
     }
 
@@ -159,7 +156,7 @@ import Testing
         #expect(!policy.allowsFocusEvents(PrivacyTarget(appName: "1Password", windowTitle: "Vault")))
     }
 
-    /// Screenpipe's focus gate does not check private windows: input there is recorded.
+    /// The focus gate does not check private windows: input there is recorded.
     @Test func privateWindowIsAllowed() {
         #expect(policy.allowsFocusEvents(PrivacyTarget(appName: "Google Chrome", windowTitle: "New Tab - Google Chrome (Incognito)")))
         #expect(policy.allowsFocusEvents(PrivacyTarget(appName: "Arc", windowTitle: "Docs", windowIdentifier: "bigIncognitoBrowserWindow-1")))
@@ -174,7 +171,6 @@ import Testing
     }
 }
 
-/// Screenpipe's `validate_click_preflight` and `validate_click_window_title`.
 @Suite struct ClickTests {
     private let policy = PrivacyPolicy(ownPID: 4242)
 
@@ -199,14 +195,13 @@ import Testing
         #expect(!policy.allowsClick(PrivacyTarget(appName: "Google Chrome", pid: 12, windowTitle: "New Tab - Google Chrome (Incognito)")))
     }
 
-    /// Clicks check the title only, as screenpipe does.
+    /// Clicks check the title only.
     @Test func identifierAndBrowserAnswerAreNotChecked() {
         #expect(policy.allowsClick(PrivacyTarget(appName: "Dia", pid: 13, windowTitle: "Docs", windowIdentifier: "bigIncognitoBrowserWindow-1")))
         #expect(policy.allowsClick(PrivacyTarget(appName: "Google Chrome", pid: 12, windowTitle: "Docs", browserSaysPrivate: true)))
     }
 }
 
-/// Screenpipe's tree-walk skips in `tree/macos.rs`.
 @Suite struct FrameTests {
     private let policy = PrivacyPolicy()
 

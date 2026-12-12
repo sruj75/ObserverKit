@@ -6,58 +6,49 @@ import os
 
 public enum ScreenCaptureError: Error, Sendable {
     /// ScreenCaptureKit listed no displays at all, after its retries. With Screen Recording
-    /// preflight granted, this means the grant isn't effective (screenpipe's `report_screen_enumeration`).
+    /// preflight granted, this means the grant isn't effective yet.
     case noDisplays
     case displayNotFound(CGDirectDisplayID)
     case noFrame
     case timedOut(String)
     /// The windows to leave out couldn't be worked out in time and the last answer is too old, so
-    /// the frame is stored without pixels (screenpipe's `skip_pixels_for_unknown_exclusions`).
+    /// the frame is stored without pixels.
     case exclusionUnknown
 }
 
 /// Screenshots of one display from a persistent ScreenCaptureKit stream, with one-off screenshots
 /// where pixels must be current.
 ///
-/// Ported from screenpipe's macOS 14+ stream (`screenshot_privacy/stream.rs`) and its `sck-rs`
-/// capture paths, whose exclusion model we use:
 /// - Content: the whole display minus the on-screen windows of the observer and the excluded apps
-///   and every on-screen private window (`PrivacyPolicy.excludedScreenWindows`, screenpipe's
-///   `get_excluded_sck_window_ids`), filtered at the source by window; the menu bar included on
-///   14.2+.
+///   and every on-screen private window (`PrivacyPolicy.excludedScreenWindows`), filtered at the
+///   source by window; the menu bar included on 14.2+.
 /// - Config: native pixel size, BGRA, no cursor or click highlights, scaled to fit, 2 fps.
 /// - The stream keeps the latest complete frame. An idle callback (static screen) keeps it; any
 ///   other status clears it. `deliverySequence` counts every callback, idle ones included, for
 ///   `StreamLivenessWatch`.
 /// - `latestFrame` returns the stream's frame, waiting up to 3 s for the first one, and falls back
-///   to a one-off screenshot when the stream fails or stays empty (`capture_monitor_async`,
-///   `wait_for_frame`).
-/// - `freshFrame` is always a one-off `SCScreenshotManager` screenshot with the same filter
-///   (`capture_image_fresh_scaled_excluding`).
+///   to a one-off screenshot when the stream fails or stays empty.
+/// - `freshFrame` is always a one-off `SCScreenshotManager` screenshot with the same filter.
 /// - The stream is recreated, never updated, when the display or the excluded windows change, and
 ///   after it stops with an error. `release()` stops it; `invalidate()` also drops the cached
 ///   filter (display reconfiguration).
-/// - As screenpipe's stream slot (`active` plus a generation): nothing waits for a stop, and a
-///   stream whose start finishes after a release is stopped instead of installed, so a pause
-///   during a start leaves no stream running.
+/// - Nothing waits for a stop, and a stream whose start finishes after a release is stopped instead
+///   of installed, so a pause during a start leaves no stream running.
 ///
 /// Guarantee: no window that was on screen when the windows were last listed (each capture lists
 /// them and rebuilds the filter when they changed) and belongs to the observer or an excluded app,
 /// or was found private by its window-server title or by the browser's answer with Automation
-/// granted, is drawn into a frame. A window opened after that listing can be, as in screenpipe.
-/// Chrome's window-server title has no marker, so without Automation its unfocused incognito
-/// windows are drawn, as in screenpipe; Arc and Dia private windows are found only by
-/// `AXIdentifier`, when focused (`FrameGate`, which decides whether the focused window is stored).
+/// granted, is drawn into a frame. A window opened after that listing can be. Chrome's
+/// window-server title has no marker, so without Automation its unfocused incognito windows are
+/// drawn; Arc and Dia private windows are found only by `AXIdentifier`, when focused (`FrameGate`,
+/// which decides whether the focused window is stored).
 public actor ScreenCapturer {
-    /// Screenpipe's `DEFAULT_SCREENSHOT_FRAME_RATE`.
     public static let framesPerSecond: Int32 = 2
-    /// `sck-rs` `wait_for_frame`.
+    /// How long `latestFrame` waits for a new stream's first frame.
     public static let firstFrameWait: Duration = .seconds(3)
-    /// `sck-rs` `SCREENSHOT_CALLBACK_TIMEOUT`.
     public static let screenshotTimeout: Duration = .seconds(8)
-    /// `sck-rs` stream start bound.
     public static let startTimeout: Duration = .seconds(10)
-    /// `sck-rs` retries when ScreenCaptureKit lists no displays but CoreGraphics does (after wake).
+    /// Retries when ScreenCaptureKit lists no displays but CoreGraphics does (after wake).
     static let contentRetryDelays: [Duration] = [.milliseconds(200), .milliseconds(500), .seconds(1), .seconds(2), .seconds(3)]
 
     private struct Target: Equatable {
@@ -106,7 +97,7 @@ public actor ScreenCapturer {
     // MARK: Display choice
 
     /// The display to capture: the one containing the focused window's center, else the one under
-    /// the cursor (screenpipe's `focused_window_is_on_monitor` and `pick_monitor`).
+    /// the cursor.
     public nonisolated static func display(for windowFrame: ScreenRect?) -> CGDirectDisplayID? {
         let displays = activeDisplays()
         if let display = DisplayGeometry.display(owning: windowFrame, displays: displays) {
@@ -170,8 +161,7 @@ public actor ScreenCapturer {
     public var currentDisplay: CGDirectDisplayID? { prepared?.target.display }
 
     /// Stops the stream (pause, lock, focus left its display). The next capture recreates it.
-    /// The stop isn't awaited (screenpipe: "No thread waits for stop"): `stopCapture` can hang
-    /// after wake or a display change.
+    /// The stop isn't awaited: `stopCapture` can hang after wake or a display change.
     public func release() {
         generation &+= 1
         dropStream()
@@ -389,7 +379,7 @@ final class StreamOutput: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked
         guard type == .screen else { return }
         let status = Self.status(of: sampleBuffer)
         let buffer = status == .complete ? CMSampleBufferGetImageBuffer(sampleBuffer) : nil
-        // Never block the callback, as screenpipe's `try_lock`.
+        // Never block the callback: skip the update when the lock is held.
         _ = state.withLockIfAvailableUnchecked { state in
             state.sequence &+= 1
             switch status {

@@ -1,12 +1,11 @@
-/// What is focused right now, as screenpipe's `InputFocus`.
+/// What is focused right now.
 ///
 /// `FocusTracker` publishes one on every focus notification. The event tap stamps the latest one on
 /// each input, so text, keys, moves and scrolls are attributed to the focus at the moment they
 /// happened, not when the consumer reads them.
 public struct FocusSnapshot: Sendable, Equatable {
-    /// Advances on every publish, even when nothing changed, as screenpipe stores a new
-    /// `InputFocus` on every notification. A clipboard read is kept only if the generation is the
-    /// same before and after it (`with_allowed_focus`).
+    /// Advances on every publish, even when nothing changed. A clipboard read is kept only if the
+    /// generation is the same before and after it.
     public var generation: UInt64
     public var pid: Int32?
     public var appName: String?

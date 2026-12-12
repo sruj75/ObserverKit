@@ -1,8 +1,8 @@
 import Foundation
 import ObserverCore
 
-/// The persisted settings (design §9), in `UserDefaults` with screenpipe's defaults. All but
-/// "Record typed text" and pause are changed with `defaults write` and read at launch.
+/// The persisted settings, in `UserDefaults`. All but "Record typed text" and pause are changed
+/// with `defaults write` and read at launch.
 struct ObserverSettings: Sendable {
     enum Key {
         static let recordTypedText = "recordTypedText"

@@ -14,7 +14,7 @@ import Testing
         probe.isDue(now: at(nowMs), triggerPending: triggerPending, canCapture: canCapture, lastKeyDownAt: lastKeyDownMs.map(at))
     }
 
-    // MARK: Gate (ports of screenpipe's `visual_check_*` tests)
+    // MARK: Gate
 
     @Test func skipsWhileKeyboardActivityIsRecent() {
         let probe = VisualChangeProbe(now: at(0))

@@ -1,7 +1,6 @@
 import Testing
 @testable import ObserverCore
 
-/// Screenpipe's `excluded_sck_window_ids_from_cg_windows`.
 @Suite struct ExcludedScreenWindowTests {
     private func window(_ id: UInt32, _ owner: String = "Google Chrome", pid: Int32 = 10, title: String, layer: Int = 0) -> ScreenWindow {
         ScreenWindow(id: id, ownerName: owner, pid: pid, title: title, layer: layer)
@@ -34,7 +33,7 @@ import Testing
         #expect(excluded(windows) { $0.title == "Privacy - Wikipedia" } == [1])
     }
 
-    /// Screenpipe asks only about layer-0 windows: menu bar extras and overlays never host browsing.
+    /// Only layer-0 windows are asked about: menu bar extras and overlays never host browsing.
     @Test func onlyNormalWindowsCanBePrivate() {
         let windows = [window(1, title: "Private Browsing", layer: 25), window(2, title: "x", layer: 3)]
         var asked: [UInt32] = []
@@ -56,20 +55,17 @@ import Testing
     }
 }
 
-/// Screenpipe's `capture_exclusions.rs` tier tests.
 @Suite struct ScreenExclusionCacheTests {
     private let start = ContinuousClock.now
     private let known: Set<UInt32> = [1, 2]
 
-    /// `storage_exclusion_cache_cold_or_stale_fails_closed`, cold half.
-    /// A preview with a cold cache leaves nothing out (`probe_excluded_sck_window_ids`).
+    /// A cold cache backs no stored frame (fail closed); a preview leaves nothing out.
     @Test func coldCacheBacksNoStoredFrame() {
         let cache = ScreenExclusionCache()
         #expect(cache.fallback(forStorage: true, now: start) == nil)
         #expect(cache.fallback(forStorage: false, now: start) == [])
     }
 
-    /// `storage_cache_freshness_is_inclusive_at_the_boundary`.
     @Test func storedFrameUsesAnExclusionUpTo60SecondsOld() {
         var cache = ScreenExclusionCache()
         cache.store(known, now: start)

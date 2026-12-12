@@ -30,16 +30,12 @@ The menu SHALL show the status of Accessibility, Input Monitoring, and Screen Re
 ### Requirement: Browser private-window check permission
 The menu SHALL show a "Private-window check for Chrome-based browsers" row that reports whether Automation permission is granted for the running Chrome-based browsers, with an action that requests it. The app SHALL NOT request Automation permission from anywhere else.
 
-Screenpipe parity: like screenpipe's `enhanced_incognito_detection`, the browser query is off until the user opts in.
-
 #### Scenario: Allowing the check
 - **WHEN** the user chooses the row's action while Chrome is running
 - **THEN** macOS asks whether Neuroprod Observer may control Google Chrome, and after the user allows it the row shows it as granted
 
 ### Requirement: Partial-permission operation
 The app SHALL record whatever its granted permissions allow: without Accessibility it records no UI events and stores no frames; without Screen Recording it stores frames without screenshots or OCR. Input Monitoring is not needed once Accessibility is granted, since macOS lets an Accessibility-trusted app create the input tap; its menu row then shows granted.
-
-Screenpipe parity: its recorder (`start_internal`) and its macOS screenshots require Accessibility.
 
 #### Scenario: Accessibility missing
 - **WHEN** Accessibility is not granted
@@ -57,7 +53,7 @@ The menu SHALL provide: Pause/Resume recording, a "Record typed text" toggle, "O
 - **THEN** the icon shows the paused state and recording stops immediately
 
 ### Requirement: Capture settings
-The app SHALL persist these settings in `UserDefaults` with screenpipe's defaults: `recordTypedText` on, `captureKeystrokes` off, `captureMouseMove` off, `captureClipboard` on, `captureClipboardContent` on. Settings other than "Record typed text" SHALL be changeable with `defaults write` and take effect without reinstalling.
+The app SHALL persist these settings in `UserDefaults` with these defaults: `recordTypedText` on, `captureKeystrokes` off, `captureMouseMove` off, `captureClipboard` on, `captureClipboardContent` on. Settings other than "Record typed text" SHALL be changeable with `defaults write` and take effect without reinstalling.
 
 #### Scenario: Enabling key recording
 - **WHEN** the user runs `defaults write com.neuroprod.observer captureKeystrokes -bool true` and relaunches

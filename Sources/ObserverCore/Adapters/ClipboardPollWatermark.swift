@@ -1,4 +1,4 @@
-/// The clipboard poll's change-count watermark, as screenpipe's `run_clipboard_poller`.
+/// The clipboard poll's change-count watermark.
 ///
 /// A tick reads the pasteboard only when its change count moved past the watermark. The watermark
 /// advances when the focus refuses the change (it is never read, and not retried) or when a read

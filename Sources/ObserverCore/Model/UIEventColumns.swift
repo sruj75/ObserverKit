@@ -1,8 +1,7 @@
 import Foundation
 
 extension UIEvent {
-    /// The `ui_events` row for an event: a port of screenpipe's `UiEvent::to_db_insert` and the
-    /// `text_length` it computes on insert. `id` and `frame_id` are assigned by storage.
+    /// The `ui_events` row for an event. `id` and `frame_id` are assigned by storage.
     public struct Columns: Sendable, Equatable {
         public var timestamp: Date
         public var sessionID: UUID
@@ -18,7 +17,7 @@ extension UIEvent {
         /// Modifier bits for clicks and keys; the operation's ASCII code for clipboard events.
         public var modifiers: Int?
         public var textContent: String?
-        /// UTF-8 byte length of `textContent` (Rust's `String::len`).
+        /// UTF-8 byte length of `textContent`.
         public var textLength: Int?
         public var appName: String?
         /// Set only for `app_switch`.
@@ -75,9 +74,8 @@ extension UIEvent {
         return row
     }
 
-    /// JSON for `element_bounds` and `element_ancestors`. Equal to screenpipe's as JSON values, not
-    /// byte for byte: keys are sorted and whole numbers are written without `.0`. Bounds with a
-    /// non-finite number cannot be encoded and are not stored.
+    /// JSON for `element_bounds` and `element_ancestors`, with sorted keys. Bounds with a
+    /// non-finite number can't be encoded and aren't stored.
     private static func json(_ value: some Encodable) -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

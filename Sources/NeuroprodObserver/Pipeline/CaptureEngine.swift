@@ -4,23 +4,22 @@ import ObserverCore
 import ObserverMac
 import os
 
-/// Runs screenpipe's capture loop (`event_driven_capture_loop` and `do_capture`) for the focused
-/// display (task 7.2). `CaptureLoop` decides every step; this actor does the I/O: the window text
-/// walk, the screenshot, OCR, the JPEG and the frame insert.
+/// Runs the capture loop for the focused display. `CaptureLoop` decides every step; this actor does
+/// the I/O: the window text walk, the screenshot, OCR, the JPEG and the frame insert.
 ///
 /// A capture: settle 750 ms after a focused-app change → read the window text (behind `FrameGate`)
 /// → hash and dedup → screenshot (one-off for focus, click and visual-change captures and after an
 /// app change, else the stream's latest frame) → OCR if the text is empty or thin → recheck the
-/// recording gate and `FrameGate` → insert the frame and link its events. Screenpipe takes the
-/// screenshot before the walk; tasks.md orders the text first so a deduped capture costs no
-/// screenshot. Without Screen Recording frames are stored without a snapshot or OCR.
+/// recording gate and `FrameGate` → insert the frame and link its events. The text comes first so a
+/// deduped capture costs no screenshot. Without Screen Recording frames are stored without a
+/// snapshot or OCR.
 ///
-/// Without Accessibility every capture fails, as screenpipe's macOS screenshot refuses to run
-/// without the window masks Accessibility provides.
+/// Without Accessibility every capture fails: the focused window, its text and its privacy checks
+/// all come from Accessibility.
 ///
-/// A capture past `CaptureLoop.operationTimeout` is abandoned, as `tokio::timeout` drops
-/// `do_capture`: `captureID` moves on, and the capture checks it after every await, so it stops
-/// at the next one without touching the loop, the stream or the database.
+/// A capture past `CaptureLoop.operationTimeout` is abandoned: `captureID` moves on, and the
+/// capture checks it after every await, so it stops at the next one without touching the loop, the
+/// stream or the database.
 actor CaptureEngine {
     struct Dependencies: Sendable {
         let reader: WindowTextReader
@@ -69,8 +68,7 @@ actor CaptureEngine {
         loop.push(request)
     }
 
-    /// The recording gate closed: drop pending triggers and stop the stream (screenpipe's
-    /// `should_release_on_pause_entry`).
+    /// The recording gate closed: drop pending triggers and stop the stream.
     func gateClosed() async {
         loop.discardPending()
         captureID &+= 1
@@ -160,7 +158,8 @@ actor CaptureEngine {
 
     // MARK: Capture
 
-    /// Screenpipe's macOS screenshots need Screen Recording and, for the window masks, Accessibility.
+    /// Visual checks need Screen Recording, and Accessibility because any capture they trigger
+    /// fails without it.
     private static var canScreenshot: Bool { ScreenCapturer.hasPermission && AXIsProcessTrusted() }
 
     private func capture(_ request: TriggerRequest, id: UInt64) async -> CaptureLoop.Outcome {
@@ -170,13 +169,13 @@ actor CaptureEngine {
         let screenshots = ScreenCapturer.hasPermission
         let plan = loop.screenshotPlan(trigger: request.trigger, focusedPID: deps.focus().pid)
         if screenshots, plan.settle {
-            // Screenpipe's `CONTEXT_CAPTURE_SETTLE`: let the new app draw.
+            // Let the new app draw.
             try? await Task.sleep(for: CaptureScheduler.contextCaptureSettle)
             guard id == captureID else { return .failed }
         }
         let focus = deps.focus()
-        // Frames name the app by its localized name (screenpipe's `localized_name`); the focus
-        // snapshot carries the recorder's process name.
+        // Frames name the app by its localized name; the focus snapshot carries the recorder's
+        // process name.
         guard let pid = focus.pid, let appName = AppIdentity.name(pid: pid) ?? focus.appName else { return .discarded }
         let focusTarget = Self.frameTarget(focus)
 
@@ -208,7 +207,7 @@ actor CaptureEngine {
                 await deps.reportScreenEnumeration(false)
                 return .failed
             } catch ScreenCaptureError.exclusionUnknown {
-                // Screenpipe's `skip_pixels_for_unknown_exclusions`: the frame is kept without pixels.
+                // Fail closed: the frame is kept without pixels.
                 Self.logger.warning("window exclusions unknown; storing the frame without a screenshot")
             } catch {
                 Self.logger.error("screenshot failed: \(String(describing: error), privacy: .public)")

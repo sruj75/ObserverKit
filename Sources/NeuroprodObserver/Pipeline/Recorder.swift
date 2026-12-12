@@ -4,7 +4,7 @@ import ObserverMac
 import os
 
 /// Owns the recording session: runs `RecorderCore` on everything the adapters deliver and carries
-/// out what it decides (task 7.1). The decisions live in `RecorderCore`; this actor only keeps the
+/// out what it decides. The decisions live in `RecorderCore`; this actor only keeps the
 /// buffer timer and talks to the writer, the capture loop, the clipboard monitor and click
 /// attribution.
 actor Recorder {

@@ -20,7 +20,7 @@ public struct ScreenWindow: Sendable, Equatable {
 }
 
 /// The last windows worked out to leave out of screenshots, for when working them out again doesn't
-/// finish in time: the access tiers of screenpipe's `capture_exclusions.rs`.
+/// finish in time.
 ///
 /// Listing windows and asking browsers can stall (an unresponsive window server or browser), so a
 /// refresh is bounded by `refreshTimeout` and only one runs at a time. When it doesn't finish:
@@ -28,9 +28,7 @@ public struct ScreenWindow: Sendable, Equatable {
 /// - a stored frame uses the last answer only if it is at most `storageMaxStaleness` old;
 ///   otherwise the frame is stored without pixels (fail closed).
 public struct ScreenExclusionCache: Sendable {
-    /// Screenpipe's `EXCLUSION_REFRESH_TIMEOUT`.
     public static let refreshTimeout: Duration = .seconds(5)
-    /// Screenpipe's `EXCLUSION_STORAGE_MAX_STALENESS`.
     public static let storageMaxStaleness: Duration = .seconds(60)
 
     private var last: Set<UInt32>?
@@ -45,8 +43,8 @@ public struct ScreenExclusionCache: Sendable {
     }
 
     /// The windows to leave out when this capture's refresh didn't finish: nil for a stored frame
-    /// means its pixels must not be kept. A cold cache never backs a stored frame
-    /// (`cache_ids_if_fresh`); a preview then leaves nothing out, as screenpipe's probe tier.
+    /// means its pixels must not be kept. A cold cache never backs a stored frame; a preview then
+    /// leaves nothing out.
     public func fallback(forStorage: Bool, now: ContinuousClock.Instant) -> Set<UInt32>? {
         guard forStorage else { return last ?? [] }
         guard let refreshedAt, now - refreshedAt <= Self.storageMaxStaleness else { return nil }

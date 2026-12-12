@@ -3,19 +3,17 @@ import Foundation
 import ObserverCore
 import Vision
 
-/// On-device OCR of the focused window's part of a screenshot, as screenpipe's Apple Vision path
-/// (`apple.rs`) and its window crop (`paired_capture.rs`).
+/// On-device OCR of the focused window's part of a screenshot.
 ///
 /// - The native-size frame is cropped to the focused window (`DisplayGeometry.windowCrop`; the
 ///   whole frame when the window is missing, tiny, or covers the screen).
-/// - `VNRecognizeTextRequest` at Vision's default (accurate) level with language correction off,
-///   as screenpipe; no confidence filter.
-/// - Each observation's top candidate is one line. Lines are joined with "\n". Screenpipe joins
-///   them with nothing, which fuses the last word of one line with the first of the next and
-///   breaks full-text search.
+/// - `VNRecognizeTextRequest` at Vision's default (accurate) level with language correction off;
+///   no confidence filter.
+/// - Each observation's top candidate is one line. Lines are joined with "\n", so the last word of
+///   one line doesn't fuse with the first of the next and break full-text search.
 /// - Gutter digit runs are stripped (`OCRText.stripGutterNoise`).
 ///
-/// One recognition runs at a time, on a utility queue, like screenpipe's OCR semaphore.
+/// One recognition runs at a time, on a utility queue.
 public final class TextRecognizer: Sendable {
     private let queue = DispatchQueue(label: "com.neuroprod.observer.ocr", qos: .utility)
 

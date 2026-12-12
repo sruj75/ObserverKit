@@ -3,8 +3,6 @@ import Testing
 @testable import ObserverCore
 
 @Suite struct FrameComparerTests {
-    // MARK: Ports of screenpipe's `frame_comparison.rs` tests
-
     @Test func identicalFramesHitTheHash() {
         var comparer = FrameComparer()
         let image = TestImage.solid(100, 100, 50, 50, 50)
@@ -14,7 +12,7 @@ import Testing
         #expect(second == 0)
     }
 
-    /// Port of `test_downscale_hash_preserves_color_changes`, plus a pair with equal luma.
+    /// Color changes change the hash, even between colors with equal luma.
     @Test func colorHashCoversColorNotJustLuma() {
         func hash(_ image: TestImage) -> UInt64 { image.withFrame { FrameComparer.thumbnail(of: $0).colorHash } }
         #expect(hash(.solid(100, 100, 255, 0, 0)) != hash(.solid(100, 100, 0, 0, 255)))
@@ -69,7 +67,7 @@ import Testing
         #expect(diff == 1)
     }
 
-    // MARK: Hellinger (ports of `image_compare` 0.4.2 `hellinger_tests`)
+    // MARK: Hellinger
 
     @Test func hellingerVectors() {
         let first = [Double](repeating: 1, count: 256)

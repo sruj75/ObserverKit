@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds build/Neuroprod Observer.app (design §10).
+# Builds build/Neuroprod Observer.app.
 #
 # Signs with $SIGN_IDENTITY when set, else the first "Developer ID Application" or
 # "Apple Development" identity in the keychain, else ad-hoc. macOS ties permission grants to the

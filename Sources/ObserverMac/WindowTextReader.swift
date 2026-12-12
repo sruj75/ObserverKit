@@ -35,11 +35,10 @@ public enum WindowTextResult: Sendable, Equatable {
     case notFound
 }
 
-/// Walks the focused window's Accessibility tree, as screenpipe's `walk_focused_window`
-/// (`tree/macos.rs`), on `AXQueue.walk`. Screenpipe's walker doesn't take the click and focus
-/// query lock, so a walk never holds up click attribution.
+/// Walks the focused window's Accessibility tree on `AXQueue.walk`, apart from the click and focus
+/// queries, so a walk never holds up click attribution.
 ///
-/// Order, as screenpipe's:
+/// Order:
 /// 1. An app the policy excludes is skipped before anything is written to it.
 /// 2. The app's full tree is enabled once (`EnhancedAccessibility`).
 /// 3. The window is found (`AXFocusedWindow`, `AXMainWindow`, then the first window-role entry of
@@ -58,7 +57,6 @@ public final class WindowTextReader: Sendable {
     public static let maxDepth = 35
     public static let maxNodes = 5000
     public static let walkTimeout: Duration = .milliseconds(250)
-    /// Screenpipe yields the walker thread every 100 nodes.
     static let yieldInterval = 100
 
     private static let nodeAttributes = [kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
@@ -77,8 +75,8 @@ public final class WindowTextReader: Sendable {
     }
 
     static func read(pid: Int32, appName: String, policy: PrivacyPolicy, gate: (PrivacyTarget) -> Bool) -> WindowTextResult {
-        // Screenpipe returns `ExcludedApp` before enabling enhanced mode, so an excluded app (a
-        // password manager) is never switched into it.
+        // Return before enabling enhanced mode, so an excluded app (a password manager) is never
+        // switched into it.
         guard policy.shouldCaptureApp(appName) else {
             return .skipped(PrivacyTarget(appName: appName, pid: pid))
         }
@@ -119,7 +117,7 @@ public final class WindowTextReader: Sendable {
         return .text(result)
     }
 
-    /// Screenpipe's `vscode_terminal_window_name`, from the app's focused element.
+    /// The VS Code terminal's label, from the app's focused element.
     static func terminalWindowName(app: AXElement) -> String? {
         guard let focused = app.element(kAXFocusedUIElementAttribute) else { return nil }
         return VSCodeRules.terminalWindowName(
@@ -130,7 +128,6 @@ public final class WindowTextReader: Sendable {
             title: { $0.string(kAXTitleAttribute) })
     }
 
-    /// Screenpipe's `resolve_focused_window`.
     static func focusedWindow(of app: AXElement) -> AXElement? {
         if let window = app.element(kAXFocusedWindowAttribute) ?? app.element(kAXMainWindowAttribute) {
             return window
@@ -141,7 +138,6 @@ public final class WindowTextReader: Sendable {
         return app.children.first { AXRules.isWindowRole($0.role) }
     }
 
-    /// Screenpipe's `VsCodeMode`.
     enum VSCodeMode {
         /// The terminal is focused: only text inside the terminal's row list is kept.
         case terminal
@@ -152,7 +148,7 @@ public final class WindowTextReader: Sendable {
     private struct Walk {
         let start: ContinuousClock.Instant
         var maxDepth = WindowTextReader.maxDepth
-        /// Set for VS Code-like apps (screenpipe's `AppState::VsCode`).
+        /// Set for VS Code-like apps.
         var vsCode: VSCodeMode?
         var insideWebArea = false
         var inTerminalList = false
@@ -161,7 +157,7 @@ public final class WindowTextReader: Sendable {
         var text = ""
         var truncation: WindowText.Truncation?
 
-        /// Screenpipe's `WalkState::should_stop`: the node cap first, then the time budget.
+        /// The node cap first, then the time budget.
         mutating func shouldStop() -> Bool {
             if truncation != nil { return true }
             if nodeCount >= WindowTextReader.maxNodes {

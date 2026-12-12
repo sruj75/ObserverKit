@@ -9,23 +9,22 @@ public enum FocusChange: Sendable, Equatable {
     case windowFocus(app: String, title: String?, element: ElementContext?, timestamp: Date)
 }
 
-/// Tracks the focused app and its focused window, as screenpipe's `run_app_observer` and
-/// `emit_focus_state` (`platform/macos.rs`).
+/// Tracks the focused app and its focused window.
 ///
 /// - NSWorkspace activation, space change, unhide, wake and session activation ask for a refresh.
 /// - The focused app is the system-wide `AXFocusedApplication` (`focusedAppPID`); without
 ///   Accessibility it is NSWorkspace's frontmost app.
 /// - With Accessibility, an `AXObserver` on the focused app reports app (de)activation,
 ///   focused-window, focused-element and title changes. It is re-attached when the focused pid
-///   changes, and removed before re-attaching and on `stop()`: leaked observers make Chromium
-///   apps replay buffered keystrokes.
+///   changes, and removed before re-attaching and on `stop()`: leaked observers make Chromium apps
+///   replay buffered keystrokes.
 /// - Each refresh publishes a `FocusSnapshot`. `FocusTransitions` decides whether it emits
-///   `appSwitch` and `windowFocus` (including the partial-permission rule and the excluded-app
-///   difference from screenpipe); each carries the focused element's context. The title of an
-///   excluded app is never read.
+///   `appSwitch` and `windowFocus` (including the partial-permission and excluded-app rules); each
+///   carries the focused element's context. The title of an excluded app is never read.
 ///
 /// Guarantee: `changes` holds only apps that pass `allowsFocusEvents`. `current` describes every
-/// app, excluded ones included (without their window title), for consumers that check it themselves.
+/// app, excluded ones included (without their window title), for consumers that check it
+/// themselves.
 @MainActor
 public final class FocusTracker {
     public let changes: AsyncStream<FocusChange>
@@ -47,8 +46,7 @@ public final class FocusTracker {
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "focus")
 
-    /// Screenpipe's `observed_ax_notifications`. Value, selected-text and layout changes are left
-    /// out: they fire per keystroke or per frame.
+    /// Value, selected-text and layout changes are left out: they fire per keystroke or per frame.
     static let notifications = [
         kAXApplicationActivatedNotification, kAXApplicationDeactivatedNotification,
         kAXFocusedWindowChangedNotification, kAXFocusedUIElementChangedNotification,
@@ -79,8 +77,8 @@ public final class FocusTracker {
         scheduleRefresh(hint: nil)
     }
 
-    /// Removes every observer and leaves the observed app's `AXManualAccessibility` off, as
-    /// screenpipe's shutdown does, then ends `changes`.
+    /// Removes every observer and leaves the observed app's `AXManualAccessibility` off, then
+    /// ends `changes`.
     public func stop() {
         stopped = true
         let center = NSWorkspace.shared.notificationCenter
@@ -158,10 +156,9 @@ public final class FocusTracker {
         }
     }
 
-    /// Screenpipe's `get_focused_app_info`: the system-wide `AXFocusedApplication`, which names the
-    /// app that has keyboard focus, including non-activating panels such as Spotlight, and doesn't
-    /// lag behind AX notifications. NSWorkspace's frontmost app without Accessibility, or when AX
-    /// doesn't answer.
+    /// The system-wide `AXFocusedApplication`, which names the app that has keyboard focus,
+    /// including non-activating panels such as Spotlight, and doesn't lag behind AX notifications.
+    /// NSWorkspace's frontmost app without Accessibility, or when AX doesn't answer.
     nonisolated static func focusedAppPID(trusted: Bool) async -> pid_t? {
         if trusted {
             let pid = await DispatchQueue.global(qos: .userInitiated).perform {
@@ -172,8 +169,7 @@ public final class FocusTracker {
         return await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier }
     }
 
-    /// The focused window's `AXTitle` and `AXIdentifier` (screenpipe's `get_focused_window_title`,
-    /// 0.1 s cap). Read off the AX queues, as screenpipe reads it without its query lock, so a
+    /// The focused window's `AXTitle` and `AXIdentifier` (0.1 s cap). Read off the AX queues, so a
     /// click being attributed can't delay focus events.
     nonisolated static func focusedWindowIdentity(pid: pid_t) async -> (String?, String?) {
         await DispatchQueue.global(qos: .userInitiated).perform {
@@ -208,7 +204,7 @@ public final class FocusTracker {
         observedApp = app
         observedPID = pid
         if added.isEmpty {
-            // The app isn't answering yet (still launching); screenpipe retries after 1 s.
+            // The app isn't answering yet (still launching); retry after 1 s.
             retryAttach(pid: pid)
         }
     }
@@ -256,9 +252,9 @@ private func observerCallback(
     MainActor.assumeIsolated { tracker.notified(name, element: element) }
 }
 
-/// The focused element's context for `app_switch` and `window_focus` rows (screenpipe's
-/// `build_element_context`): role, name, bounds, and a value only for text inputs (1000 bytes,
-/// then PII-redacted). No description or ancestors. A password field keeps role and bounds only.
+/// The focused element's context for `app_switch` and `window_focus` rows: role, name, bounds, and
+/// a value only for text inputs (1000 bytes, then PII-redacted). No description or ancestors. A
+/// password field keeps role and bounds only.
 enum FocusedElementReader {
     static func context(hint: AXElement?) -> ElementContext? {
         guard let element = hint ?? AXElement.systemWide().element(kAXFocusedUIElementAttribute),

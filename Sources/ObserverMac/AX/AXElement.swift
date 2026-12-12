@@ -4,9 +4,8 @@ import ObserverCore
 /// An Accessibility element with typed attribute reads.
 ///
 /// `AXUIElement` is an immutable IPC handle, so it is safe to pass between threads. Click
-/// resolution and focused-element reads run on `AXQueue.shared` (screenpipe's `AX_QUERY_LOCK`) and
-/// window walks on `AXQueue.walk`; the focused app and window reads and observer setup use
-/// neither, as in screenpipe.
+/// resolution and focused-element reads run on `AXQueue.shared` and window walks on
+/// `AXQueue.walk`; the focused app and window reads and observer setup use neither.
 ///
 /// Each element carries the messaging timeout that caps its reads, and every element read from it
 /// (`children`, `parent`, `element(_:)`, `elements(_:)`, `element(at:)`) gets the same one, so no
@@ -33,11 +32,11 @@ struct AXElement: @unchecked Sendable, Equatable {
         isSystemWide = true
     }
 
-    /// Screenpipe's `AX_METADATA_TIMEOUT_SECS`: per-element cap for click, focus and URL reads.
+    /// Per-element cap for click, focus and URL reads.
     static let metadataTimeout: Float = 0.1
-    /// Screenpipe's `element_timeout_secs` for the window text walk.
+    /// Per-element cap for the window text walk.
     static let walkTimeout: Float = 0.2
-    /// Screenpipe's `AX_DEFAULT_TIMEOUT_SECS`, set once on the system-wide element.
+    /// Set once on the system-wide element.
     static let defaultTimeout: Float = 1.0
 
     /// The system-wide element. Its own reads use the process default: a timeout set on it would
@@ -52,11 +51,10 @@ struct AXElement: @unchecked Sendable, Equatable {
         return AXElement(AXUIElementCreateApplication(pid), timeout: timeout)
     }
 
-    /// Sets the process-wide default messaging timeout (screenpipe's `ensure_global_ax_timeout`),
-    /// so an element without its own timeout never waits the ~6 s system default. Every AX read
-    /// starts from `systemWide` or `application`, which set it first, so it is in place before any
-    /// read on any thread (screenpipe sets it at recorder start, "before any of them can run").
-    /// The only place the system-wide element's timeout is written.
+    /// Sets the process-wide default messaging timeout, so an element without its own timeout never
+    /// waits the ~6 s system default. Every AX read starts from `systemWide` or `application`,
+    /// which set it first, so it is in place before any read on any thread. The only place the
+    /// system-wide element's timeout is written.
     static let ensureGlobalTimeout: Void = {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), defaultTimeout)
     }()
@@ -108,7 +106,7 @@ struct AXElement: @unchecked Sendable, Equatable {
         return AXUIElementGetPid(ref, &pid) == .success ? pid : nil
     }
 
-    /// `AXPosition` + `AXSize` in global screen points (screenpipe's `get_element_bounds`).
+    /// `AXPosition` + `AXSize` in global screen points.
     var frame: ScreenRect? {
         guard let position = point(kAXPositionAttribute), let size = size(kAXSizeAttribute) else { return nil }
         return ScreenRect(CGRect(origin: position, size: size))
@@ -130,9 +128,8 @@ struct AXElement: @unchecked Sendable, Equatable {
         return AXValueGetValue(value as! AXValue, .cgSize, &size) ? size : nil
     }
 
-    /// Several attributes in one IPC round trip (`AXUIElementCopyMultipleAttributeValues`, as
-    /// screenpipe's walker). Results line up with `attributes`; a missing one is nil. Nil when
-    /// the whole read failed.
+    /// Several attributes in one IPC round trip. Results line up with `attributes`; a missing one
+    /// is nil. Nil when the whole read failed.
     func batch(_ attributes: [String]) -> [CFTypeRef?]? {
         var values: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(ref, attributes as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &values) == .success,
@@ -162,8 +159,8 @@ struct AXElement: @unchecked Sendable, Equatable {
         return AXElement(hit, timeout: timeout)
     }
 
-    /// The WindowServer id of a window element (private `_AXUIElementGetWindow`, which screenpipe
-    /// also uses to match a click's receiver window).
+    /// The WindowServer id of a window element (private `_AXUIElementGetWindow`), to match a
+    /// click's receiver window.
     var windowID: CGWindowID? {
         var id: CGWindowID = 0
         return _AXUIElementGetWindow(ref, &id) == .success ? id : nil
@@ -176,7 +173,7 @@ struct AXElement: @unchecked Sendable, Equatable {
         return (value as! CFString) as String
     }
 
-    /// `AXURL` comes back as a `CFString` or a `CFURL` (screenpipe's `get_url_attr`).
+    /// `AXURL` comes back as a `CFString` or a `CFURL`.
     static func urlString(from value: CFTypeRef?) -> String? {
         guard let value else { return nil }
         if CFGetTypeID(value) == CFStringGetTypeID() { return (value as! CFString) as String }

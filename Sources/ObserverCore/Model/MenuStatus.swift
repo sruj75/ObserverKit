@@ -1,4 +1,4 @@
-// What the menu bar shows (task 8.1). `MenuBarController` renders these; the choices live here.
+// What the menu bar shows. `MenuBarController` renders these; the decisions live here.
 
 /// The menu bar icon's state.
 ///
@@ -24,8 +24,7 @@ public enum RecordingIndicator: Sendable, Equatable {
 public enum PermissionRowState: Sendable, Equatable {
     case granted
     case notGranted
-    /// Screen Recording is granted, but ScreenCaptureKit finds no displays until the app restarts
-    /// (design "Risks": the grant may only take effect after relaunch).
+    /// Screen Recording is granted, but ScreenCaptureKit finds no displays until the app relaunches.
     case relaunchToApply
 
     /// `screenRecordingNeedsRelaunch` applies to the Screen Recording row only.
