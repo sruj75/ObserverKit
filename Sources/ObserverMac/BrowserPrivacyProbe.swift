@@ -26,7 +26,7 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
 
     /// Whether the browser reports the window titled `title` as incognito. False when the app is not
     /// a queryable browser, permission is missing, or the query failed; the title checks in
-    /// `PrivacyPolicy.allowsFrame` and `privateScreenWindows` (and the identifier check for frames)
+    /// `PrivacyPolicy.allowsFrame` and `excludedScreenWindows` (and the identifier check for frames)
     /// still apply.
     public func isIncognito(appName: String?, title: String?) -> Bool {
         guard let title, let target = BrowserAutomationTarget.target(forAppName: appName),
