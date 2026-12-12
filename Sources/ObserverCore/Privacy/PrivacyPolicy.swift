@@ -87,19 +87,21 @@ public struct PrivacyPolicy: Sendable {
             && !Self.isPrivateBrowsingTitle(focus.windowTitle)
     }
 
-    /// The on-screen windows to leave out of screenshots as private, so an unfocused private window
-    /// never shows in a whole-display frame: a port of the incognito branch of screenpipe's
-    /// `excluded_sck_window_ids_from_cg_windows`. Only normal app windows (layer 0) with an id and
-    /// an owner count. A window
-    /// is private when its title has a private-browsing marker or `browserSaysPrivate` answers
-    /// true; the browser is asked only when the title doesn't already say so. Excluded apps are
-    /// left out of screenshots as whole apps, not here.
-    public static func privateScreenWindows(
-        _ windows: [ScreenWindow], browserSaysPrivate: (ScreenWindow) -> Bool
+    /// The on-screen windows to leave out of screenshots, a port of screenpipe's
+    /// `excluded_sck_window_ids_from_cg_windows`: every window of `excludedAppPIDs` (the observer
+    /// and the excluded apps), and every normal app window (layer 0) that is private, so an
+    /// unfocused private window never shows in a whole-display frame. A window is private when its
+    /// title has a private-browsing marker or `browserSaysPrivate` answers true; the browser is
+    /// asked only when neither already decides. Windows without an id or an owner are skipped.
+    public static func excludedScreenWindows(
+        _ windows: [ScreenWindow], excludedAppPIDs: Set<Int32>, browserSaysPrivate: (ScreenWindow) -> Bool
     ) -> Set<UInt32> {
         Set(windows
-            .filter { $0.id != 0 && !$0.ownerName.isEmpty && $0.layer == 0 }
-            .filter { isPrivateBrowsingTitle($0.title) || browserSaysPrivate($0) }
+            .filter { $0.id != 0 && !$0.ownerName.isEmpty }
+            .filter { window in
+                excludedAppPIDs.contains(window.pid)
+                    || (window.layer == 0 && (isPrivateBrowsingTitle(window.title) || browserSaysPrivate(window)))
+            }
             .map(\.id))
     }
 
