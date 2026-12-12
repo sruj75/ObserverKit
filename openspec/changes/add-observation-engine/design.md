@@ -139,11 +139,11 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
 - **Which display:** the center of the focused window (`AXPosition`/`AXSize`) picks the `CGDirectDisplayID`, with half-open bounds. If there is no window, the display under the cursor is used.
 - **The screenshot:**
   - It comes from one `SCStream` of that display at 2 fps (screenpipe's macOS 14+ screenshot source), which keeps the latest complete frame and counts every callback for `StreamLivenessWatch`. Focus, click and visual-change captures, and any capture after the focused app changed, take a one-off `SCScreenshotManager` screenshot with the same filter so the pixels are current; the rest read the latest frame, falling back to a one-off screenshot when the stream fails. This is screenpipe's `sck-rs` model, which matches our exclusion filter. macOS 14 sets our minimum version.
-  - The content filter is the display, excluding our own app and any running excluded apps, so their windows aren't drawn. The stream is recreated when that set or the display changes, released on pause, lock and when focus leaves the display, and rebuilt after unlock, wake or display reconfiguration (see the frame-capture spec).
+  - The content filter is the display, excluding our own app, any running excluded apps, and every app showing a private window (by its window-list title, or the browser's answer with Automation) with that app's other titled windows excepted back in, since ScreenCaptureKit can't exclude single windows next to whole apps. The exclusion is worked out per capture within 5 s, with screenpipe's `capture_exclusions.rs` fallback tiers. The stream is recreated when the exclusion or the display changes, released on pause, lock and when focus leaves the display, and rebuilt after unlock, wake or display reconfiguration (see the frame-capture spec).
   - Capture is at the display's native pixel size (points × pixel scale), with the menu bar on 14.2+, so OCR reads full-resolution text; only the stored JPEG is scaled to at most 1920 px wide.
   - `SCShareableContent` is cached, refreshed when displays or running apps change, and retried (200 ms to 3 s) when it reports no displays while CoreGraphics reports some.
 - **Writing the image:** it is encoded as JPEG at quality 0.8 with `CGImageDestination`. `SnapshotStore` writes it to `snapshots/YYYY-MM-DD/<epoch_ms>_m<displayID>.jpg`, with the UTC date as screenpipe's `snapshot_writer`. `device_name` is `monitor_<displayID>`, screenpipe's format.
-- **Alternative considered:** screenpipe's whole-display capture with GPU masking of excluded windows against a validated window scene. Rejected: it serves window-title patterns and URL allowlists, which we don't have; our app-level exclusion is done by the content filter, as screenpipe's `sck-rs` stream does.
+- **Alternative considered:** screenpipe's whole-display capture with GPU masking of excluded windows against a validated window scene. Rejected: it serves window-title patterns and URL allowlists, which we don't have; our exclusion is done by the content filter, as screenpipe's `sck-rs` stream does.
 
 ### 6. Window text, hash, OCR
 
@@ -186,7 +186,7 @@ InputTap thread (CFRunLoop)          main thread                     "ax" serial
   - Screen Recording: `CGPreflightScreenCaptureAccess()`
 - **Refresh:** `SystemState` re-checks every 3 s. Each subsystem starts as soon as its permission appears. As screenpipe's `permission_monitor`, no change is reported for 10 s after unlock, wake or a display change (preflight answers are stale then), and a loss within 5 s of the same permission's previous loss is not reported again.
   - UI event recording (focus tracking, clipboard poll, tap) needs Accessibility, as screenpipe's `start_internal`; without it nothing is recorded.
-  - Creating the tap also needs Input Monitoring.
+  - Creating the tap needs Input Monitoring or Accessibility; recording needs Accessibility anyway, so Input Monitoring never limits it.
 - **Menu actions:** these call `CGRequestListenEventAccess()` / `CGRequestScreenCaptureAccess()` the first time, then open `x-apple.systempreferences:com.apple.preference.security?Privacy_<Pane>`.
 - **Settings:** stored in `UserDefaults` (`recordTypedText` = true, `userPaused` = false, `excludedApps` = the default list, and screenpipe's defaults `captureKeystrokes` = false, `captureMouseMove` = false, `captureClipboard` = true, `captureClipboardContent` = true).
 

@@ -11,6 +11,9 @@ public enum ScreenCaptureError: Error, Sendable {
     case displayNotFound(CGDirectDisplayID)
     case noFrame
     case timedOut(String)
+    /// The windows to leave out couldn't be worked out in time and the last answer is too old, so
+    /// the frame is stored without pixels (screenpipe's `skip_pixels_for_unknown_exclusions`).
+    case exclusionUnknown
 }
 
 /// Screenshots of one display from a persistent ScreenCaptureKit stream, with one-off screenshots
@@ -18,8 +21,11 @@ public enum ScreenCaptureError: Error, Sendable {
 ///
 /// Ported from screenpipe's macOS 14+ stream (`screenshot_privacy/stream.rs`) and its `sck-rs`
 /// capture paths, whose exclusion model we use:
-/// - Content: the whole display minus the observer and every running excluded app, filtered at
-///   the source; the menu bar included on 14.2+.
+/// - Content: the whole display minus the observer, every running excluded app and every
+///   on-screen private window (`PrivacyPolicy.privateScreenWindows`, screenpipe's
+///   `get_excluded_sck_window_ids`), filtered at the source; the menu bar included on 14.2+.
+///   ScreenCaptureKit can't exclude single windows next to whole apps, so an app showing a private
+///   window is excluded with its other windows excepted back in (`ScreenExclusion`).
 /// - Config: native pixel size, BGRA, no cursor or click highlights, scaled to fit, 2 fps.
 /// - The stream keeps the latest complete frame. An idle callback (static screen) keeps it; any
 ///   other status clears it. `deliverySequence` counts every callback, idle ones included, for
@@ -29,15 +35,19 @@ public enum ScreenCaptureError: Error, Sendable {
 ///   `wait_for_frame`).
 /// - `freshFrame` is always a one-off `SCScreenshotManager` screenshot with the same filter
 ///   (`capture_image_fresh_scaled_excluding`).
-/// - The stream is recreated, never updated, when the display or the excluded set changes, and
+/// - The stream is recreated, never updated, when the display or the exclusion changes, and
 ///   after it stops with an error. `release()` stops it; `invalidate()` also drops the cached
 ///   filter (display reconfiguration).
 /// - As screenpipe's stream slot (`active` plus a generation): nothing waits for a stop, and a
 ///   stream whose start finishes after a release is stopped instead of installed, so a pause
 ///   during a start leaves no stream running.
 ///
-/// Guarantee: the observer's and the excluded apps' windows are never drawn into any frame. It
-/// does not judge the focused window: private windows are refused by `FrameGate` before storage.
+/// Guarantee: the observer's and the excluded apps' windows are never drawn into any frame, nor is
+/// an on-screen window found private when the filter was built (each capture rebuilds it when the
+/// windows changed): by its window-server title, or by the browser's answer with Automation granted.
+/// Chrome's window-server title has no marker, so without Automation its unfocused incognito
+/// windows are drawn, as in screenpipe; Arc and Dia private windows are found only by
+/// `AXIdentifier`, when focused (`FrameGate`, which decides whether the focused window is stored).
 public actor ScreenCapturer {
     /// Screenpipe's `DEFAULT_SCREENSHOT_FRAME_RATE`.
     public static let framesPerSecond: Int32 = 2
@@ -52,7 +62,7 @@ public actor ScreenCapturer {
 
     private struct Target: Equatable {
         var display: CGDirectDisplayID
-        var excluded: Set<pid_t>
+        var exclusion: ScreenExclusion
     }
 
     private struct Prepared {
@@ -63,6 +73,10 @@ public actor ScreenCapturer {
     }
 
     private let policy: PrivacyPolicy
+    private let probe: BrowserPrivacyProbe
+    private var exclusionCache = ScreenExclusionCache()
+    /// One exclusion refresh at a time; a stalled one blocks no further threads.
+    private var refreshingExclusion = false
     private var prepared: Prepared?
     /// Incremented by every `release()`; a stream whose caller began under an older generation is
     /// stopped instead of installed.
@@ -75,10 +89,12 @@ public actor ScreenCapturer {
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "screen")
 
-    /// The observer itself (`policy.ownPID`) and every running app the policy excludes are left
-    /// out of every stream and screenshot.
-    public init(policy: PrivacyPolicy) {
+    /// The observer itself (`policy.ownPID`), every running app the policy excludes, and every
+    /// private window (by title, or by `probe` when Automation is granted) are left out of every
+    /// stream and screenshot.
+    public init(policy: PrivacyPolicy, probe: BrowserPrivacyProbe) {
         self.policy = policy
+        self.probe = probe
     }
 
     /// Whether Screen Recording preflight says granted (`CGPreflightScreenCaptureAccess`).
@@ -110,13 +126,18 @@ public actor ScreenCapturer {
     // MARK: Frames
 
     /// The stream's latest frame of `display`, or a one-off screenshot when the stream can't give one.
-    public func latestFrame(display: CGDirectDisplayID) async throws -> CapturedFrame {
+    /// `preview` is for the visual check, whose frame is never stored: it may use an exclusion of
+    /// any age when working out a new one stalls.
+    public func latestFrame(display: CGDirectDisplayID, preview: Bool = false) async throws -> CapturedFrame {
         // Read before any await: a release while this call waits must also stop its stream.
         let started = generation
-        let prepared = try await prepare(display: display)
+        let prepared = try await prepare(display: display, forStorage: !preview)
         await ensureStream(prepared, generation: started)
         let deadline = ContinuousClock.now + Self.firstFrameWait
-        waiting: while let output {
+        // Only a stream built for this call's filter (a concurrent call may have installed one for
+        // another), and only that one: a release or rebuild while waiting ends the wait.
+        let startedOutput = self.prepared?.target == prepared.target ? output : nil
+        waiting: while let output, let startedOutput, output === startedOutput {
             switch output.latest() {
             case .frame(let buffer, let at):
                 return CapturedFrame(pixelBuffer: buffer, displayID: display, displayFrame: prepared.displayFrame, capturedAt: at)
@@ -134,7 +155,7 @@ public actor ScreenCapturer {
 
     /// A one-off screenshot of `display` with the stream's filter.
     public func freshFrame(display: CGDirectDisplayID) async throws -> CapturedFrame {
-        try await screenshot(try await prepare(display: display))
+        try await screenshot(try await prepare(display: display, forStorage: true))
     }
 
     /// Callbacks the current stream has delivered; nil when there is no stream.
@@ -170,8 +191,9 @@ public actor ScreenCapturer {
 
     // MARK: Stream
 
-    private func prepare(display: CGDirectDisplayID) async throws -> Prepared {
-        let target = Target(display: display, excluded: excludedPIDs())
+    private func prepare(display: CGDirectDisplayID, forStorage: Bool) async throws -> Prepared {
+        guard let exclusion = await exclusion(forStorage: forStorage) else { throw ScreenCaptureError.exclusionUnknown }
+        let target = Target(display: display, exclusion: exclusion)
         if let prepared, prepared.target == target { return prepared }
         dropStream()
         prepared = nil
@@ -181,8 +203,9 @@ public actor ScreenCapturer {
         guard let scDisplay = content.displays.first(where: { $0.displayID == display }) else {
             throw ScreenCaptureError.displayNotFound(display)
         }
-        let apps = content.applications.filter { target.excluded.contains($0.processID) }
-        let filter = SCContentFilter(display: scDisplay, excludingApplications: apps, exceptingWindows: [])
+        let apps = content.applications.filter { exclusion.excludedPIDs.contains($0.processID) }
+        let excepted = content.windows.filter { exclusion.exceptedWindows.contains($0.windowID) }
+        let filter = SCContentFilter(display: scDisplay, excludingApplications: apps, exceptingWindows: excepted)
         if #available(macOS 14.2, *) {
             filter.includeMenuBar = true
         }
@@ -241,8 +264,46 @@ public actor ScreenCapturer {
         return CapturedFrame(pixelBuffer: buffer, displayID: prepared.target.display, displayFrame: prepared.displayFrame, capturedAt: Date())
     }
 
+    /// What to leave out now, worked out off the actor (the window list and the browser query can
+    /// stall) within `ScreenExclusionCache.refreshTimeout`, one refresh at a time; a refresh that
+    /// finishes late still updates the cache. Otherwise the cache's fallback, and for a preview
+    /// with a cold cache the observer and the excluded apps only. Nil: withhold the pixels.
+    private func exclusion(forStorage: Bool) async -> ScreenExclusion? {
+        if !refreshingExclusion {
+            refreshingExclusion = true
+            let (policy, probe) = (policy, probe)
+            let refreshed = try? await withDeadline(ScreenExclusionCache.refreshTimeout, onLate: { [weak self] late in
+                Task { await self?.exclusionRefreshed(late.exclusion, listedAt: late.listedAt) }
+            }) {
+                await DispatchQueue.global(qos: .userInitiated).perform {
+                    let listedAt = ContinuousClock.now
+                    let windows = Self.onScreenWindows()
+                    let privateWindows = PrivacyPolicy.privateScreenWindows(windows) {
+                        probe.isIncognito(appName: $0.ownerName, title: $0.title)
+                    }
+                    let exclusion = ScreenExclusion(windows: windows, excludedAppPIDs: Self.excludedPIDs(policy), privateWindows: privateWindows)
+                    return (exclusion: exclusion, listedAt: listedAt)
+                }
+            }
+            if let refreshed {
+                exclusionRefreshed(refreshed.exclusion, listedAt: refreshed.listedAt)
+                return refreshed.exclusion
+            }
+            Self.logger.warning("window exclusion refresh did not finish in time")
+        }
+        if let fallback = exclusionCache.fallback(forStorage: forStorage, now: .now) { return fallback }
+        return forStorage ? nil : ScreenExclusion(excludedPIDs: Self.excludedPIDs(policy))
+    }
+
+    /// `listedAt` is when the windows were listed, so a refresh that stalled in the browser query
+    /// isn't taken for a fresh one.
+    private func exclusionRefreshed(_ exclusion: ScreenExclusion, listedAt: ContinuousClock.Instant) {
+        refreshingExclusion = false
+        exclusionCache.store(exclusion, now: listedAt)
+    }
+
     /// The observer and every running app the policy excludes, so their windows aren't drawn.
-    private func excludedPIDs() -> Set<pid_t> {
+    private nonisolated static func excludedPIDs(_ policy: PrivacyPolicy) -> Set<pid_t> {
         var pids: Set<pid_t> = [policy.ownPID ?? ProcessInfo.processInfo.processIdentifier]
         for app in NSWorkspace.shared.runningApplications {
             if let name = AppIdentity.name(pid: app.processIdentifier), !policy.shouldCaptureApp(name) {
@@ -250,6 +311,22 @@ public actor ScreenCapturer {
             }
         }
         return pids
+    }
+
+    /// The window server's on-screen windows, front to back. Titles need Screen Recording, which
+    /// every screenshot needs anyway.
+    nonisolated static func onScreenWindows() -> [ScreenWindow] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        return list.compactMap { info in
+            guard let id = info[kCGWindowNumber as String] as? UInt32,
+                  let pid = info[kCGWindowOwnerPID as String] as? Int32
+            else { return nil }
+            return ScreenWindow(
+                id: id, ownerName: info[kCGWindowOwnerName as String] as? String ?? "", pid: pid,
+                title: info[kCGWindowName as String] as? String ?? "",
+                layer: info[kCGWindowLayer as String] as? Int ?? 0)
+        }
     }
 
     private static func shareableContent() async throws -> SCShareableContent {

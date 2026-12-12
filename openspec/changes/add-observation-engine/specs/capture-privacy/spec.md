@@ -47,6 +47,24 @@ Screenpipe parity: same scope as screenpipe; its focus gate (`input_focus.rs`) d
 - **WHEN** the user types "hello" in an incognito window
 - **THEN** a `text` row "hello" is written and no frame is recorded
 
+### Requirement: Private windows in screenshots
+Every screenshot SHALL leave out each on-screen app window whose window-server title has a private-browsing marker, or that a Chrome-based browser with Automation permission reports incognito, even when it is not focused.
+
+Screenpipe parity: `excluded_sck_window_ids_from_cg_windows`. Chrome's window-server title has no marker, so without Automation its unfocused incognito windows are drawn, as in screenpipe. Arc and Dia private windows are found only when focused.
+
+#### Scenario: Incognito window left visible
+- **WHEN** Automation is granted for Chrome and the user switches from an incognito window to a normal Chrome window while the incognito window stays visible
+- **THEN** the `window_focus` frame's screenshot does not show the incognito window
+
+### Requirement: Screenshot exclusion freshness
+The windows to leave out of a screenshot SHALL be worked out within 5 seconds for each capture. When that does not finish, a stored frame SHALL use the last answer only if it is at most 60 seconds old, and otherwise be stored without a screenshot.
+
+Screenpipe parity: `capture_exclusions.rs` (`EXCLUSION_REFRESH_TIMEOUT`, `EXCLUSION_STORAGE_MAX_STALENESS`).
+
+#### Scenario: Exclusion unknown
+- **WHEN** working out the windows to leave out has not finished for more than 60 seconds
+- **THEN** frames are stored with a null `snapshot_path`
+
 ### Requirement: Private browsing detection
 For clicks, a window SHALL be private when its title contains an indicator from screenpipe's localized list. For frames, it SHALL also be private when its `AXIdentifier` contains "incognito" or "private", or when a Chrome-based browser with Automation permission reports it incognito.
 

@@ -4,7 +4,7 @@ import Foundation
 import ObserverCore
 import os
 
-/// Asks Chrome-based browsers which of their windows are incognito, for frames: a port of
+/// Asks Chrome-based browsers which of their windows are incognito, for frames and screenshots: a port of
 /// screenpipe's `incognito/macos.rs` query with its permission check.
 ///
 /// - A browser is queried only when Automation permission for it is already granted
@@ -25,8 +25,9 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
     public init() {}
 
     /// Whether the browser reports the window titled `title` as incognito. False when the app is not
-    /// a queryable browser, permission is missing, or the query failed; the identifier and title
-    /// checks in `PrivacyPolicy.allowsFrame` still apply.
+    /// a queryable browser, permission is missing, or the query failed; the title checks in
+    /// `PrivacyPolicy.allowsFrame` and `privateScreenWindows` (and the identifier check for frames)
+    /// still apply.
     public func isIncognito(appName: String?, title: String?) -> Bool {
         guard let title, let target = BrowserAutomationTarget.target(forAppName: appName),
               target.appleScriptName != nil, isGranted(bundleID: target.bundleID)

@@ -119,7 +119,7 @@ actor CaptureEngine {
         let capturer = deps.capturer
         let display = await capturer.currentDisplay ?? ScreenCapturer.display(for: nil)
         let frame: CapturedFrame? = if let display {
-            try? await withDeadline(VisualChangeProbe.probeTimeout) { try await capturer.latestFrame(display: display) }
+            try? await withDeadline(VisualChangeProbe.probeTimeout) { try await capturer.latestFrame(display: display, preview: true) }
         } else {
             nil
         }
@@ -207,20 +207,25 @@ actor CaptureEngine {
             } catch ScreenCaptureError.noDisplays {
                 await deps.reportScreenEnumeration(false)
                 return .failed
+            } catch ScreenCaptureError.exclusionUnknown {
+                // Screenpipe's `skip_pixels_for_unknown_exclusions`: the frame is kept without pixels.
+                Self.logger.warning("window exclusions unknown; storing the frame without a screenshot")
             } catch {
                 Self.logger.error("screenshot failed: \(String(describing: error), privacy: .public)")
                 return .failed
             }
             guard id == captureID else { return .failed }
-            let focusedPID = deps.focus().pid
-            let sequence = deps.capturer.deliverySequence
-            let now = ContinuousClock.now
-            let rebuild = frame?.withBGRA {
-                loop.screenshotTaken($0, display: display, focusedPID: focusedPID, sequence: sequence, now: now)
-            } ?? loop.screenshotTaken(nil, display: display, focusedPID: focusedPID, sequence: sequence, now: now)
-            if rebuild {
-                Self.logger.warning("screen stream frozen; rebuilding it")
-                await deps.capturer.invalidate()
+            if let frame {
+                let focusedPID = deps.focus().pid
+                let sequence = deps.capturer.deliverySequence
+                let now = ContinuousClock.now
+                let rebuild = frame.withBGRA {
+                    loop.screenshotTaken($0, display: display, focusedPID: focusedPID, sequence: sequence, now: now)
+                } ?? loop.screenshotTaken(nil, display: display, focusedPID: focusedPID, sequence: sequence, now: now)
+                if rebuild {
+                    Self.logger.warning("screen stream frozen; rebuilding it")
+                    await deps.capturer.invalidate()
+                }
             }
         }
 

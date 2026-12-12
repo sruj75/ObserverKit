@@ -37,7 +37,7 @@ Screenpipe parity: like screenpipe's `enhanced_incognito_detection`, the browser
 - **THEN** macOS asks whether Neuroprod Observer may control Google Chrome, and after the user allows it the row shows it as granted
 
 ### Requirement: Partial-permission operation
-The app SHALL record whatever its granted permissions allow: without Accessibility it records no UI events and stores no frames; without Input Monitoring it records no click, text, key, move, or scroll events, and records clipboard events from pasteboard polling only; without Screen Recording it stores frames without screenshots or OCR.
+The app SHALL record whatever its granted permissions allow: without Accessibility it records no UI events and stores no frames; without Screen Recording it stores frames without screenshots or OCR. Input Monitoring is not needed once Accessibility is granted, since macOS lets an Accessibility-trusted app create the input tap; its menu row then shows granted.
 
 Screenpipe parity: its recorder (`start_internal`) and its macOS screenshots require Accessibility.
 
@@ -47,7 +47,7 @@ Screenpipe parity: its recorder (`start_internal`) and its macOS screenshots req
 
 #### Scenario: Only Accessibility granted
 - **WHEN** Accessibility is granted but Input Monitoring and Screen Recording are not
-- **THEN** `app_switch` and `window_focus` events and text-only frames are recorded, and no `click` events
+- **THEN** `app_switch`, `window_focus`, `click`, `text` and `scroll` events and text-only frames are recorded
 
 ### Requirement: User controls
 The menu SHALL provide: Pause/Resume recording, a "Record typed text" toggle, "Open Data Folder", and Quit.

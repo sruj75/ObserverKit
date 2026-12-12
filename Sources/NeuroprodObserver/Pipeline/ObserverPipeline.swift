@@ -23,8 +23,8 @@ final class ObserverPipeline {
     let systemState: SystemState
     let database: AppDatabase
     let writer: EventWriter
-    /// Shared by the frame gate and the menu's private-window check row, so a grant given from the
-    /// menu is used by the next capture.
+    /// Shared by the frame gate, the screen capturer and the menu's private-window check row, so a
+    /// grant given from the menu is used by the next capture.
     let browserProbe: BrowserPrivacyProbe
     let recorder: Recorder
     let engine: CaptureEngine
@@ -67,7 +67,7 @@ final class ObserverPipeline {
         let signals = RecordingSignals(isRecording: core.isRecording)
         engine = CaptureEngine(.init(
             reader: WindowTextReader(policy: policy),
-            capturer: ScreenCapturer(policy: policy),
+            capturer: ScreenCapturer(policy: policy, probe: browserProbe),
             recognizer: TextRecognizer(),
             writer: writer,
             gate: FrameGate(policy: policy, probe: browserProbe),

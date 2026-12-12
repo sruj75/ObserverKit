@@ -35,7 +35,7 @@ The menu lists each permission. Choose a row that isn't granted to see macOS's p
 | Permission | Used for | Without it |
 |---|---|---|
 | Accessibility | app and window focus, click targets, window text | Nothing is recorded. Recording starts within 3 s of the grant. |
-| Input Monitoring | clicks, typing, keys, scrolls, mouse moves | Only `app_switch`, `window_focus` and clipboard events (by pasteboard polling) are recorded. |
+| Input Monitoring | clicks, typing, keys, scrolls, mouse moves | macOS also lets an app with Accessibility listen to input, so the row shows granted once Accessibility is. Without either, nothing is recorded. |
 | Screen Recording | screenshots and OCR | Frames are stored with window text only: `snapshot_path` is null. |
 | Automation (optional) | asking Chrome-based browsers which windows are incognito | Private windows are still found by title and `AXIdentifier`. |
 
@@ -114,7 +114,7 @@ sqlite3 "$DB" "SELECT e.timestamp, e.event_type, e.app_name, f.capture_trigger, 
 - **Local only.** Nothing leaves your Mac. There is no retention limit yet: use Open Data Folder to see the size, and delete the folder to remove everything.
 - **Pause, lock and sleep.** Nothing is recorded while paused, while the screen is locked, while the screensaver runs, or while the Mac sleeps.
 - **Excluded apps** (by default 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Keychain Access, Credential Manager, matched case-insensitively by part of the app name): no events of any kind and no frames while one is focused, no clicks on their windows, and their windows are left out of screenshots even when visible but unfocused.
-- **Private browsing windows:** no clicks and no frames. A window is private when its title has a private-browsing marker in any of screenpipe's languages, when its `AXIdentifier` contains "incognito" or "private" (frames), or when a Chrome-based browser you allowed reports it incognito (frames). As in screenpipe, focus, typing, scroll and clipboard events in those windows are still recorded, with redaction.
+- **Private browsing windows:** no clicks and no frames. A window is private when its title has a private-browsing marker in any of screenpipe's languages, when its `AXIdentifier` contains "incognito" or "private" (frames), or when a Chrome-based browser you allowed reports it incognito (frames). Private windows found by title or by the browser's answer are also left out of screenshots while they are visible but unfocused. As in screenpipe, focus, typing, scroll and clipboard events in those windows are still recorded, with redaction.
 - **Password fields:** a clicked or focused password field is stored as role and bounds with `element_name` "[password field]" and no value. Password contents never appear in frame text. macOS Secure Input (password prompts, Terminal's Secure Keyboard Entry) keeps keystrokes from the app entirely.
 - **Redaction:** typed text, clipboard text, element values and ancestor names pass through screenpipe's PII patterns before storage. Emails become `[EMAIL]`, and cards, phone numbers, SSNs, IP addresses, JWTs, private keys, connection strings, credentials in URLs and known API tokens become their tags. After a password keyword, the value becomes `[PASSWORD]`.
 - **Typed text and clipboard** are on by default, as in screenpipe. Turn typed text off from the menu, and clipboard recording or clipboard content off with `defaults write`.

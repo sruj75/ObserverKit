@@ -87,6 +87,22 @@ public struct PrivacyPolicy: Sendable {
             && !Self.isPrivateBrowsingTitle(focus.windowTitle)
     }
 
+    /// The on-screen windows to leave out of screenshots as private, so an unfocused private window
+    /// never shows in a whole-display frame: a port of the incognito branch of screenpipe's
+    /// `excluded_sck_window_ids_from_cg_windows`. Only normal app windows (layer 0) with an id and
+    /// an owner count. A window
+    /// is private when its title has a private-browsing marker or `browserSaysPrivate` answers
+    /// true; the browser is asked only when the title doesn't already say so. Excluded apps are
+    /// left out of screenshots as whole apps, not here.
+    public static func privateScreenWindows(
+        _ windows: [ScreenWindow], browserSaysPrivate: (ScreenWindow) -> Bool
+    ) -> Set<UInt32> {
+        Set(windows
+            .filter { $0.id != 0 && !$0.ownerName.isEmpty && $0.layer == 0 }
+            .filter { isPrivateBrowsingTitle($0.title) || browserSaysPrivate($0) }
+            .map(\.id))
+    }
+
     /// Whether a window `AXIdentifier` marks a private window: it contains "incognito" or
     /// "private", case-insensitively (screenpipe's Arc check).
     public static func isPrivateWindowIdentifier(_ identifier: String?) -> Bool {

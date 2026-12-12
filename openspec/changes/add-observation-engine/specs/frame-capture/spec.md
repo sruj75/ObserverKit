@@ -164,9 +164,9 @@ Screenpipe parity: chosen as `paired_capture`; the hash function differs, since 
 - **THEN** their `content_hash` values are equal
 
 ### Requirement: Screenshot stream
-Screenshots SHALL come from a persistent ScreenCaptureKit stream of the display containing the focused window, at 2 frames per second without the cursor, keeping only the latest complete frame. The stream SHALL exclude the observer and every running excluded app at the source.
+Screenshots SHALL come from a persistent ScreenCaptureKit stream of the display containing the focused window, at 2 frames per second without the cursor, keeping only the latest complete frame. All screenshots SHALL exclude, at the source, the observer, running excluded apps and on-screen private windows (see capture-privacy).
 
-Screenpipe parity: `screenshot_privacy/stream.rs` (2 fps). It masks excluded windows on the GPU; we filter apps at the source, as its `sck-rs` stream does.
+Screenpipe parity: `screenshot_privacy/stream.rs` (2 fps). It masks excluded windows on the GPU; we exclude them at the source, as its `sck-rs` stream does.
 
 #### Scenario: Excluded app visible but not focused
 - **WHEN** 1Password is open beside the focused Notes window and a frame is captured
