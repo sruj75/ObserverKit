@@ -16,11 +16,11 @@ observer.start()
 await observer.shutdown()  // when the host app quits
 ```
 
-`Observer()` opens or creates the database in `Observer.dataDirectory` and throws only when that fails. Missing permissions don't make it fail: the observer records whatever its permissions allow and picks up a grant within 3 s, without a restart.
+`Observer()` opens or creates the database in `Observer.dataDirectory` and throws only when that fails. Missing permissions don't make it fail: the observer records whatever its permissions allow and picks up a grant within 3 s without a restart, except a Screen Recording grant that reports `needsRelaunch`.
 
 ## The door
 
-`Observer` runs on the main actor. Nothing else in the package is visible to the host app.
+`Observer` runs on the main actor. Besides it and its value types (`RecordingOptions`, `Permission`, `PermissionState`, `ObserverStatus`), nothing in the package is visible to the host app.
 
 | Member | What it does |
 |---|---|
@@ -30,7 +30,7 @@ await observer.shutdown()  // when the host app quits
 | `shutdown()` | Removes the event tap and Accessibility observers, writes the open typing burst and scroll gesture, and flushes the database. Call it before the host app quits; calls after the first return at once. |
 | `status` | `isPaused`, `options`, and a `PermissionState` for each `Permission`: `granted`, `notGranted`, `needsRelaunch` (Screen Recording only) or `unavailable` (the browser check only). |
 | `onStatusChange` | Called on the main actor with the new status, only when it changed: after a pause or option change, and within 3 s of a permission being granted or revoked in System Settings. |
-| `setPaused(_:)` | Stops or resumes recording at once. Unwritten typing is discarded. Persisted. |
+| `setPaused(_:)` | Stops or resumes recording at once. The unwritten typing burst and scroll gesture are discarded. Persisted. |
 | `setRecordingOptions(_:)` | Sets all five options at once. Applies to activity after the call, without a restart. Persisted. |
 | `requestPermission(_:)` | Returns at once and does nothing for a granted permission. See below. |
 
@@ -39,7 +39,7 @@ await observer.shutdown()  // when the host app quits
 | `RecordingOptions` | Default | Without it |
 |---|---|---|
 | `typedText` | on | No `text` rows. Typing still triggers a frame when it pauses. |
-| `keystrokes` | off | No `key` rows for keys that type no text (shortcuts, arrows, Return). |
+| `keystrokes` | off | No `key` rows for keys that type no text (shortcuts, arrows, Escape, function keys). Return and Tab are part of the `text` burst. |
 | `mouseMoves` | off | No `move` rows. |
 | `clipboard` | on | No `clipboard` rows. A copy made while it is off is never recorded later. |
 | `clipboardContent` | on | `clipboard` rows have no text, and the pasteboard string is never read. |
@@ -51,8 +51,8 @@ macOS grants these to the host app, not to the library.
 | `Permission` | Used for | Without it | `requestPermission` |
 |---|---|---|---|
 | `accessibility` | app and window focus, click targets, window text | Nothing is recorded: no events and no frames. | The macOS prompt the first time, then the System Settings pane. |
-| `inputMonitoring` | clicks, typing, keys, scrolls, mouse moves | Only focus and clipboard events. macOS also lets an Accessibility-trusted app listen to input, so it reads granted once the event tap can be created. | The same. |
-| `screenRecording` | screenshots and OCR | Frames are stored with window text only, without a screenshot. `needsRelaunch` means macOS granted it but it takes effect only after the host app relaunches. | The same. |
+| `inputMonitoring` | clicks, typing, keys, scrolls, mouse moves | Only focus and clipboard events, and every `clipboard` row comes from the 750 ms pasteboard poll (operation `p`), since Cmd+C/X/V aren't seen. macOS also lets an Accessibility-trusted app listen to input, so it reads granted once the event tap can be created. | The same. |
+| `screenRecording` | screenshots and OCR | Frames are stored with window text only: no screenshot, no OCR, and no `visual_change` frames. `needsRelaunch` means macOS granted it but it takes effect only after the host app relaunches. | The same. |
 | `browserCheck` | asking Chrome-based browsers which of their windows are incognito | Private windows are still found by their title and `AXIdentifier`. `unavailable` while no Chrome-based browser is running. | Asks macOS for Automation permission for each running Chrome-based browser that hasn't granted it. A browser denied earlier shows no prompt, so the Automation pane opens. The observer never asks for Automation at any other time. |
 
 ### What the host app must include
@@ -61,11 +61,11 @@ macOS grants these to the host app, not to the library.
 - The `com.apple.security.automation.apple-events` entitlement when it is signed with the hardened runtime.
 - No App Sandbox: the observer reads other apps through Accessibility.
 - A stable bundle ID and signing team. macOS ties every grant to them, so with ad-hoc signing the user grants everything again after each build.
-- A call to `shutdown()` when it quits, for example from `applicationShouldTerminate`, so the open typing burst is written and no input hooks remain.
+- A call to `shutdown()` when it quits, so the open typing burst is written and no input hooks remain. `shutdown()` is async: from `applicationShouldTerminate`, return `.terminateLater`, then call `NSApp.reply(toApplicationShouldTerminate: true)` after `await observer.shutdown()`.
 
 ### Settings
 
-Pause and the recording options are stored in the host app's `UserDefaults` (or the `defaults` passed to `init`). The excluded-app list is read from the key `excludedApps` when the observer is created, and replaces the built-in list:
+Pause and the recording options are stored in the host app's `UserDefaults` (or the `defaults` passed to `init`), as are the `askedPermission.*` keys that make a second permission request open System Settings instead of the prompt. The excluded-app list is read from the key `excludedApps` when the observer is created, and replaces the built-in list:
 
 ```sh
 defaults write <host bundle id> excludedApps -array 1Password Bitwarden LastPass Dashlane KeePassXC "Keychain Access" "Credential Manager"

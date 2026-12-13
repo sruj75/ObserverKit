@@ -31,6 +31,27 @@ import Testing
         #expect(admitted == [false, false, true])
     }
 
+    /// A change passed over while clipboard was off, or in an excluded app, is never admitted
+    /// later: a Cmd+C that writes nothing reads it with its old change count.
+    @Test func skippedChangeIsNeverAdmitted() {
+        var gate = ClipboardGate(initialChangeCount: 10)
+        gate.skip(through: 11)
+        let admitted = [11, 12].map { gate.admit(changeCount: $0) }
+        #expect(admitted == [false, true])
+    }
+
+    @Test func skippingNeverMovesTheGateBack() {
+        var gate = ClipboardGate(initialChangeCount: 20)
+        gate.skip(through: 15)
+        #expect([16, 21].map { gate.admit(changeCount: $0) } == [false, true])
+    }
+
+    @Test func skippingWithAnUnknownStartupCount() {
+        var gate = ClipboardGate(initialChangeCount: nil)
+        gate.skip(through: 5)
+        #expect([5, 6].map { gate.admit(changeCount: $0) } == [false, true])
+    }
+
     @Test func unknownStartupCountAdmitsFirstChange() {
         var gate = ClipboardGate(initialChangeCount: nil)
         #expect([40].map { gate.admit(changeCount: $0) } == [true])

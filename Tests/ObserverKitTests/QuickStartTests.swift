@@ -17,12 +17,13 @@ private func quickStart() async throws {
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("README.md")
 
-    /// The first `swift` block after "## Quick start".
+    /// The first `swift` block in the "## Quick start" section.
     private static func readmeQuickStart() throws -> String {
         let text = try String(contentsOf: readme, encoding: .utf8)
         let section = try #require(text.range(of: "## Quick start"))
-        let open = try #require(text.range(of: "```swift\n", range: section.upperBound..<text.endIndex))
-        let close = try #require(text.range(of: "\n```", range: open.upperBound..<text.endIndex))
+        let end = text.range(of: "\n## ", range: section.upperBound..<text.endIndex)?.lowerBound ?? text.endIndex
+        let open = try #require(text.range(of: "```swift\n", range: section.upperBound..<end))
+        let close = try #require(text.range(of: "\n```", range: open.upperBound..<end))
         return String(text[open.upperBound..<close.lowerBound])
     }
 

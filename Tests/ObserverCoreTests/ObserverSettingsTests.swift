@@ -8,11 +8,16 @@ import Testing
         let name = "ObserverSettingsTests-\(UUID().uuidString)"
         let defaults: UserDefaults
         init() { defaults = UserDefaults(suiteName: name)! }
-        deinit { defaults.removePersistentDomain(forName: name) }
+        deinit {
+            defaults.removePersistentDomain(forName: name)
+            // Removing the domain leaves an empty plist behind.
+            try? FileManager.default.removeItem(at: URL.libraryDirectory.appendingPathComponent("Preferences/\(name).plist"))
+        }
     }
 
     @Test func emptyDefaultsLoadTheDefaults() {
-        #expect(ObserverSettings.load(from: Suite().defaults) == ObserverSettings())
+        let suite = Suite()
+        #expect(ObserverSettings.load(from: suite.defaults) == ObserverSettings())
     }
 
     @Test func saveThenLoadRoundTrips() {

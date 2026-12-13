@@ -168,7 +168,7 @@ public final class Observer {
         announce()
     }
 
-    /// Returns at once and does nothing for a granted permission.
+    /// Returns at once and does nothing for a granted permission, or after `shutdown()`.
     ///
     /// - Accessibility, Input Monitoring, Screen Recording: shows the macOS prompt the first time,
     ///   and opens the permission's System Settings pane after that.
@@ -176,8 +176,12 @@ public final class Observer {
     ///   browser that hasn't granted it, then announces the new status. A browser denied earlier
     ///   shows no prompt, so the Automation pane opens instead.
     public func requestPermission(_ permission: Permission) {
+        guard !stopping else { return }
         switch permission.inner {
         case .system(let system):
+            // The status can lag a grant by up to 3 s (longer during the reporter's grace).
+            systemState.refreshPermissions()
+            announce()
             switch status[permission] {
             case .granted, .needsRelaunch: return
             case .notGranted, .unavailable: systemState.request(system)
@@ -282,14 +286,14 @@ public final class Observer {
         browserQueriesStarted += 1
         let query = browserQueriesStarted
         let state = await Self.browserCheck(browserProbe)
-        guard query > browserQueryApplied else { return }
+        guard query > browserQueryApplied, !stopping else { return }
         browserQueryApplied = query
         browserCheck = state
         announce()
     }
 
     private func requestBrowserCheck() async {
-        guard !requestingBrowserCheck else { return }
+        guard !requestingBrowserCheck, !stopping else { return }
         requestingBrowserCheck = true
         defer { requestingBrowserCheck = false }
         let probe = browserProbe

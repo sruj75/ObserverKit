@@ -34,16 +34,32 @@ package struct InputDemand: Sendable, Equatable {
 
 /// The current `InputDemand`, published by the Recorder after every options change and read by
 /// the adapters on each event without waiting for an actor.
+///
+/// It also counts how often clipboard was turned back on (`clipboardResumes`), so the clipboard
+/// poll can tell that a switch happened between two ticks, however short the off period was.
 package final class InputDemandSignal: Sendable {
-    private let state: OSAllocatedUnfairLock<InputDemand>
-
-    package init(_ demand: InputDemand = InputDemand()) {
-        state = OSAllocatedUnfairLock(initialState: demand)
+    private struct State {
+        var demand: InputDemand
+        var clipboardResumes: UInt64 = 0
     }
 
-    package var current: InputDemand { state.withLock { $0 } }
+    private let state: OSAllocatedUnfairLock<State>
+
+    package init(_ demand: InputDemand = InputDemand()) {
+        state = OSAllocatedUnfairLock(initialState: State(demand: demand))
+    }
+
+    package var current: InputDemand { state.withLock { $0.demand } }
+
+    /// The demand and the number of off-to-on clipboard switches so far, read together.
+    package var clipboardState: (demand: ClipboardDemand, resumes: UInt64) {
+        state.withLock { ($0.demand.clipboard, $0.clipboardResumes) }
+    }
 
     package func publish(_ demand: InputDemand) {
-        state.withLock { $0 = demand }
+        state.withLock {
+            if $0.demand.clipboard == .off && demand.clipboard != .off { $0.clipboardResumes += 1 }
+            $0.demand = demand
+        }
     }
 }

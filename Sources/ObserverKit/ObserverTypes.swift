@@ -5,7 +5,8 @@ import ObserverCore
 public struct RecordingOptions: Sendable, Equatable {
     /// `text` events: what was typed, one row per burst, with PII redacted. Default on.
     public var typedText: Bool
-    /// `key` events for keys that type no text (shortcuts, arrows, Return). Default off.
+    /// `key` events for keys that type no text (shortcuts, arrows, Escape, function keys). Return
+    /// and Tab are part of the `text` burst. Default off.
     public var keystrokes: Bool
     /// `move` events, throttled. Default off.
     public var mouseMoves: Bool

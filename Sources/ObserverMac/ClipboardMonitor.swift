@@ -51,6 +51,8 @@ package final class ClipboardMonitor: @unchecked Sendable {
     /// Read and written only on `queue`.
     private var gate: ClipboardGate
     private var watermark: ClipboardPollWatermark
+    /// `InputDemandSignal.clipboardResumes` at the last poll tick.
+    private var seenClipboardResumes: UInt64
 
     private struct State {
         var poller: Task<Void, Never>?
@@ -66,6 +68,7 @@ package final class ClipboardMonitor: @unchecked Sendable {
     package init(policy: PrivacyPolicy, demand: InputDemandSignal, focus: @escaping @Sendable () -> FocusSnapshot) {
         self.policy = policy
         self.demand = demand
+        seenClipboardResumes = demand.clipboardState.resumes
         self.focus = focus
         (captures, continuation) = AsyncStream.makeStream(of: ClipboardCapture.self)
         let count = NSPasteboard.general.changeCount
@@ -74,10 +77,14 @@ package final class ClipboardMonitor: @unchecked Sendable {
         state = OSAllocatedUnfairLock(initialState: State())
     }
 
-    /// Starts the poll. The gate was seeded at init, so content copied before is never recorded.
+    /// Starts the poll. Content copied before is never recorded.
     package func start() {
         let task = Task { [self] in
-            await onQueue { [self] in watermark.reseed(NSPasteboard.general.changeCount) }
+            await onQueue { [self] in
+                let count = NSPasteboard.general.changeCount
+                watermark.reseed(count)
+                gate.skip(through: count)
+            }
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.pollInterval)
                 guard !Task.isCancelled else { break }
@@ -119,7 +126,14 @@ package final class ClipboardMonitor: @unchecked Sendable {
     private func poll() {
         let current = NSPasteboard.general.changeCount
         // Clipboard off is handled like a refused focus: the change is passed over, never read.
-        let allowed = demand.current.clipboard != .off && policy.allowsFocusEvents(focus().privacyTarget)
+        // The first tick after clipboard was turned back on can't tell a change made just before
+        // the switch from one made after it, so it passes over that change too. A Cmd+C or Cmd+X
+        // after the switch is still recorded through `request`.
+        let clipboard = demand.clipboardState
+        let resumed = clipboard.resumes != seenClipboardResumes
+        seenClipboardResumes = clipboard.resumes
+        let allowed = clipboard.demand != .off && !resumed && policy.allowsFocusEvents(focus().privacyTarget)
+        if !allowed { gate.skip(through: current) }
         guard watermark.shouldRead(changeCount: current, focusAllowed: allowed) else { return }
         watermark.didRead(observed: capture(.polled))
     }
@@ -129,17 +143,22 @@ package final class ClipboardMonitor: @unchecked Sendable {
     @discardableResult
     private func capture(_ operation: ClipboardOperation) -> Int? {
         guard !state.withLock({ $0.stopped }) else { return nil }
-        let clipboard = demand.current.clipboard
-        guard clipboard != .off else { return nil }
-        let before = focus()
-        guard policy.allowsFocusEvents(before.privacyTarget) else { return nil }
-        let wantsText = clipboard == .withContent
         let pasteboard = NSPasteboard.general
+        let clipboard = demand.current.clipboard
+        let before = focus()
+        guard clipboard != .off, policy.allowsFocusEvents(before.privacyTarget) else {
+            gate.skip(through: pasteboard.changeCount)
+            return nil
+        }
+        let wantsText = clipboard == .withContent
         guard let read = StableRead.read(
             changeCount: { pasteboard.changeCount },
             content: { wantsText ? readStringOnMain() : nil })
         else { return nil }
-        guard focus().generation == before.generation else { return read.changeCount }
+        guard focus().generation == before.generation else {
+            gate.skip(through: read.changeCount)
+            return read.changeCount
+        }
         // Pastes are always delivered: pasting twice is two actions.
         guard gate.admit(changeCount: operation == .paste ? nil : read.changeCount) else {
             return read.changeCount

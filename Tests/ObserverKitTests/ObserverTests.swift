@@ -3,11 +3,12 @@ import ObserverKit
 import Testing
 
 /// The control door, seen from a host app. Every test uses a throwaway data directory and a fresh
-/// defaults suite, and none calls `start()`: in a process with Accessibility it would record the
-/// developer.
+/// defaults suite, removed in a `defer` after the observer shut down, and none calls `start()`: in
+/// a process with Accessibility it would record the developer.
 @MainActor
 @Suite struct ObserverTests {
-    /// A temporary data directory and defaults suite, removed when the test ends.
+    /// A temporary data directory and defaults suite. Call `remove()` once the observers are shut
+    /// down.
     final class Sandbox {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("ObserverKitTests-\(UUID().uuidString)", isDirectory: true)
@@ -18,8 +19,11 @@ import Testing
             defaults = UserDefaults(suiteName: suiteName)!
         }
 
-        deinit {
+        func remove() {
             defaults.removePersistentDomain(forName: suiteName)
+            // Removing the domain leaves an empty plist behind.
+            try? FileManager.default.removeItem(at: URL.libraryDirectory
+                .appendingPathComponent("Preferences/\(suiteName).plist"))
             try? FileManager.default.removeItem(at: directory)
         }
 
@@ -31,6 +35,7 @@ import Testing
 
     @Test func creatingWithoutStartingSucceeds() async throws {
         let sandbox = Sandbox()
+        defer { sandbox.remove() }
         let observer = try sandbox.observer()
         // Which permissions are granted depends on the process running the tests; the status
         // reports one state for each.
@@ -43,6 +48,7 @@ import Testing
 
     @Test func unwritableDataDirectoryThrows() throws {
         let sandbox = Sandbox()
+        defer { sandbox.remove() }
         try FileManager.default.createDirectory(at: sandbox.directory, withIntermediateDirectories: true)
         // A regular file where a folder is needed: the directory can't be created.
         let file = sandbox.directory.appendingPathComponent("not-a-folder")
@@ -53,7 +59,9 @@ import Testing
     }
 
     @Test func shuttingDownTwiceReturnsAtOnce() async throws {
-        let observer = try Sandbox().observer()
+        let sandbox = Sandbox()
+        defer { sandbox.remove() }
+        let observer = try sandbox.observer()
         await observer.shutdown()
         let start = ContinuousClock.now
         await observer.shutdown()
@@ -63,7 +71,9 @@ import Testing
     // MARK: Pause and options
 
     @Test func optionDefaults() async throws {
-        let observer = try Sandbox().observer()
+        let sandbox = Sandbox()
+        defer { sandbox.remove() }
+        let observer = try sandbox.observer()
         let options = observer.status.options
         #expect(options == RecordingOptions())
         #expect(options.typedText && !options.keystrokes && !options.mouseMoves)
@@ -74,6 +84,7 @@ import Testing
 
     @Test func pauseAndOptionsSurviveANewObserver() async throws {
         let sandbox = Sandbox()
+        defer { sandbox.remove() }
         let options = RecordingOptions(
             typedText: false, keystrokes: true, mouseMoves: true, clipboard: false, clipboardContent: false)
         let first = try sandbox.observer()
@@ -88,7 +99,9 @@ import Testing
     }
 
     @Test func eachChangeIsAnnouncedOnce() async throws {
-        let observer = try Sandbox().observer()
+        let sandbox = Sandbox()
+        defer { sandbox.remove() }
+        let observer = try sandbox.observer()
         var announced: [ObserverStatus] = []
         observer.onStatusChange = { announced.append($0) }
 
