@@ -60,6 +60,58 @@ import Testing
         #expect(ContinuousClock.now - start < .milliseconds(100))
     }
 
+    // MARK: Pause and options
+
+    @Test func optionDefaults() async throws {
+        let observer = try Sandbox().observer()
+        let options = observer.status.options
+        #expect(options == RecordingOptions())
+        #expect(options.typedText && !options.keystrokes && !options.mouseMoves)
+        #expect(options.clipboard && options.clipboardContent)
+        #expect(!observer.status.isPaused)
+        await observer.shutdown()
+    }
+
+    @Test func pauseAndOptionsSurviveANewObserver() async throws {
+        let sandbox = Sandbox()
+        let options = RecordingOptions(
+            typedText: false, keystrokes: true, mouseMoves: true, clipboard: false, clipboardContent: false)
+        let first = try sandbox.observer()
+        await first.setPaused(true)
+        await first.setRecordingOptions(options)
+        await first.shutdown()
+
+        let second = try sandbox.observer()
+        #expect(second.status.isPaused)
+        #expect(second.status.options == options)
+        await second.shutdown()
+    }
+
+    @Test func eachChangeIsAnnouncedOnce() async throws {
+        let observer = try Sandbox().observer()
+        var announced: [ObserverStatus] = []
+        observer.onStatusChange = { announced.append($0) }
+
+        await observer.setPaused(true)
+        #expect(announced.count == 1)
+        #expect(announced.last?.isPaused == true)
+
+        var options = observer.status.options
+        options.mouseMoves = true
+        await observer.setRecordingOptions(options)
+        #expect(announced.count == 2)
+        #expect(announced.last?.options.mouseMoves == true)
+        #expect(announced.last == observer.status)
+
+        // Setting what is already set changes nothing, so nothing is announced.
+        await observer.setPaused(true)
+        await observer.setRecordingOptions(options)
+        #expect(announced.count == 2)
+        await observer.shutdown()
+    }
+
+    // MARK: Data directory
+
     @Test func dataDirectoryIsKnownBeforeAnyObserver() {
         let directory = Observer.dataDirectory
         #expect(directory.lastPathComponent == "NeuroprodObserver")

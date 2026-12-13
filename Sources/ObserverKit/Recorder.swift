@@ -66,8 +66,10 @@ actor Recorder {
         await apply(core.setSystemSuspended(suspended, now: Date()))
     }
 
-    func setRecordTypedText(_ enabled: Bool) {
-        core.settings.recordTypedText = enabled
+    /// Replaces the recording options. They apply to the next input; a typing burst open when
+    /// typed text is turned off is not written.
+    func setOptions(_ settings: RecorderSettings) {
+        core.settings = settings
     }
 
     /// Writes the open typing burst and scroll gesture. Call on quit, after input stopped.

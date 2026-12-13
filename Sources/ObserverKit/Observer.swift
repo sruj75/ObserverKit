@@ -148,7 +148,7 @@ public final class Observer {
     public func setRecordingOptions(_ options: RecordingOptions) async {
         settings.recorder = options.recorderSettings
         settings.save(to: defaults)
-        await recorder.setRecordTypedText(options.typedText)
+        await recorder.setOptions(settings.recorder)
         announce()
     }
 
