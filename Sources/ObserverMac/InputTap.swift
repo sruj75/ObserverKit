@@ -27,14 +27,14 @@ import os
 ///
 /// Guarantee: `inputs` never holds a key, move or scroll whose focus fails `allowsFocusEvents`;
 /// clicks are unchecked here and are judged by `ClickAttributor`.
-public final class InputTap: @unchecked Sendable {
+package final class InputTap: @unchecked Sendable {
     /// How much input may wait for the consumer.
-    public static let bufferSize = 1024
+    package static let bufferSize = 1024
 
     /// Undocumented `CGEventField` 92: the WindowServer id of the window receiving the event.
     static let receiverWindowField = CGEventField(rawValue: 92)!
 
-    public let inputs: AsyncStream<RawInput>
+    package let inputs: AsyncStream<RawInput>
     private let box: TapBox
     private let captureMouseMove: Bool
     private let lock = NSLock()
@@ -46,7 +46,7 @@ public final class InputTap: @unchecked Sendable {
     /// Mouse moved and dragged events are tapped only when `captureMouseMove` is on. `focus`
     /// returns the current `FocusTracker` snapshot and is called on the tap thread for every event,
     /// so it must not block.
-    public init(captureMouseMove: Bool, policy: PrivacyPolicy, focus: @escaping @Sendable () -> FocusSnapshot) {
+    package init(captureMouseMove: Bool, policy: PrivacyPolicy, focus: @escaping @Sendable () -> FocusSnapshot) {
         self.captureMouseMove = captureMouseMove
         let (stream, continuation) = AsyncStream.makeStream(of: RawInput.self, bufferingPolicy: .bufferingOldest(Self.bufferSize))
         inputs = stream
@@ -55,7 +55,7 @@ public final class InputTap: @unchecked Sendable {
 
     /// Creates the tap and starts its thread. Returns false when the tap can't be created, which
     /// means Input Monitoring is not granted. Trusted over `CGPreflightListenEventAccess`.
-    public func start() -> Bool {
+    package func start() -> Bool {
         let created = DispatchSemaphore(value: 0)
         let result = OSAllocatedUnfairLock(initialState: false)
         let mask = Self.eventMask(captureMouseMove: captureMouseMove)
@@ -96,7 +96,7 @@ public final class InputTap: @unchecked Sendable {
     }
 
     /// Removes the tap, waits for its thread to finish, and ends `inputs`.
-    public func stop() {
+    package func stop() {
         let loop = lock.withLock { () -> CFRunLoop? in
             defer { runLoop = nil }
             return runLoop

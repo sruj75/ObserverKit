@@ -2,37 +2,37 @@ import Foundation
 
 extension UIEvent {
     /// The `ui_events` row for an event. `id` and `frame_id` are assigned by storage.
-    public struct Columns: Sendable, Equatable {
-        public var timestamp: Date
-        public var sessionID: UUID
-        public var relativeMs: Int64
-        public var eventType: EventType
-        public var x: Int?
-        public var y: Int?
-        public var deltaX: Int?
-        public var deltaY: Int?
-        public var button: Int?
-        public var clickCount: Int?
-        public var keyCode: Int?
+    package struct Columns: Sendable, Equatable {
+        package var timestamp: Date
+        package var sessionID: UUID
+        package var relativeMs: Int64
+        package var eventType: EventType
+        package var x: Int?
+        package var y: Int?
+        package var deltaX: Int?
+        package var deltaY: Int?
+        package var button: Int?
+        package var clickCount: Int?
+        package var keyCode: Int?
         /// Modifier bits for clicks and keys; the operation's ASCII code for clipboard events.
-        public var modifiers: Int?
-        public var textContent: String?
+        package var modifiers: Int?
+        package var textContent: String?
         /// UTF-8 byte length of `textContent`.
-        public var textLength: Int?
-        public var appName: String?
+        package var textLength: Int?
+        package var appName: String?
         /// Set only for `app_switch`.
-        public var appPID: Int?
-        public var windowTitle: String?
-        public var browserURL: String?
-        public var elementRole: String?
-        public var elementName: String?
-        public var elementValue: String?
-        public var elementDescription: String?
-        public var elementBounds: String?
-        public var elementAncestors: String?
+        package var appPID: Int?
+        package var windowTitle: String?
+        package var browserURL: String?
+        package var elementRole: String?
+        package var elementName: String?
+        package var elementValue: String?
+        package var elementDescription: String?
+        package var elementBounds: String?
+        package var elementAncestors: String?
     }
 
-    public var columns: Columns {
+    package var columns: Columns {
         var row = Columns(
             timestamp: stamp.timestamp,
             sessionID: stamp.sessionID,

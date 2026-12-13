@@ -1,7 +1,7 @@
 import Foundation
 
 /// Why a frame was captured, stored in `frames.capture_trigger`.
-public enum CaptureTrigger: String, Sendable, CaseIterable {
+package enum CaptureTrigger: String, Sendable, CaseIterable {
     case appSwitch = "app_switch"
     case windowFocus = "window_focus"
     case click
@@ -15,7 +15,7 @@ public enum CaptureTrigger: String, Sendable, CaseIterable {
     case manual
 
     /// Context-defining checkpoints: they bypass both the 200 ms debounce and content dedup.
-    public var isHardCheckpoint: Bool {
+    package var isHardCheckpoint: Bool {
         switch self {
         case .appSwitch, .windowFocus, .scrollStop, .idle, .manual: true
         case .click, .typingPause, .keyPress, .clipboard, .visualChange: false
@@ -24,23 +24,23 @@ public enum CaptureTrigger: String, Sendable, CaseIterable {
 
     /// Checkpoints fired from a keystroke or paste stream: they bypass the 200 ms debounce but are
     /// held to their own 1.5 s floor and stay dedup-eligible.
-    public var isSoftCheckpoint: Bool {
+    package var isSoftCheckpoint: Bool {
         switch self {
         case .typingPause, .keyPress, .clipboard: true
         case .appSwitch, .windowFocus, .click, .scrollStop, .visualChange, .idle, .manual: false
         }
     }
 
-    public var isCheckpoint: Bool { isHardCheckpoint || isSoftCheckpoint }
+    package var isCheckpoint: Bool { isHardCheckpoint || isSoftCheckpoint }
 }
 
 /// A capture request: the trigger plus the tokens of the `UIEvent`s that caused it.
 /// Internal triggers carry no tokens.
-public struct TriggerRequest: Sendable, Equatable {
-    public var trigger: CaptureTrigger
-    public var tokens: [UUID]
+package struct TriggerRequest: Sendable, Equatable {
+    package var trigger: CaptureTrigger
+    package var tokens: [UUID]
 
-    public init(_ trigger: CaptureTrigger, tokens: [UUID] = []) {
+    package init(_ trigger: CaptureTrigger, tokens: [UUID] = []) {
         self.trigger = trigger
         self.tokens = tokens
     }
@@ -48,7 +48,7 @@ public struct TriggerRequest: Sendable, Equatable {
     /// Reduces requests drained together to one: the latest checkpoint wins (otherwise the latest
     /// trigger), so a trailing click can't swallow a clipboard or focus checkpoint. Every token is
     /// kept, in arrival order. Nil for an empty batch.
-    public static func merge(_ batch: some Sequence<TriggerRequest>) -> TriggerRequest? {
+    package static func merge(_ batch: some Sequence<TriggerRequest>) -> TriggerRequest? {
         var trigger: CaptureTrigger?
         var tokens: [UUID] = []
         for request in batch {

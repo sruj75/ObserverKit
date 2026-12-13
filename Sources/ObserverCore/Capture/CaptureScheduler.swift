@@ -9,22 +9,22 @@ import Foundation
 /// 3. `decide` the request. On `.debounced`, link the tokens to the last stored frame.
 /// 4. After every capture attempt (stored, deduped, failed or discarded), call `markCaptured(now:)`.
 /// 5. Before writing a frame, ask `shouldStore`; after writing it, call `recordStored`.
-public struct CaptureScheduler: Sendable {
+package struct CaptureScheduler: Sendable {
     /// The capture loop's sleep when no trigger is buffered.
-    public static let pollInterval: Duration = .milliseconds(250)
+    package static let pollInterval: Duration = .milliseconds(250)
     /// Minimum time between captures.
-    public static let minCaptureInterval: Duration = .milliseconds(200)
+    package static let minCaptureInterval: Duration = .milliseconds(200)
     /// Floor for soft checkpoints, measured from the last capture of any kind.
-    public static let checkpointMinInterval: Duration = .milliseconds(1500)
+    package static let checkpointMinInterval: Duration = .milliseconds(1500)
     /// Time without a capture before an idle capture.
-    public static let idleCaptureInterval: Duration = .seconds(30)
+    package static let idleCaptureInterval: Duration = .seconds(30)
     /// Time after the last stored frame when dedup stops applying.
-    public static let dedupWindow: Duration = .seconds(30)
+    package static let dedupWindow: Duration = .seconds(30)
     /// Wait before taking the screenshot when the focused app changed since the last one, so the new
     /// app has drawn.
-    public static let contextCaptureSettle: Duration = .milliseconds(750)
+    package static let contextCaptureSettle: Duration = .milliseconds(750)
 
-    public enum Decision: Sendable, Equatable {
+    package enum Decision: Sendable, Equatable {
         /// Capture now. Tokens of a deferred soft checkpoint are merged in.
         case capture(TriggerRequest)
         /// A soft checkpoint inside its floor: held, not dropped, until `until`.
@@ -39,7 +39,7 @@ public struct CaptureScheduler: Sendable {
     private var lastContentHash: Int64?
     private var deferred: TriggerRequest?
 
-    public init(now: ContinuousClock.Instant) {
+    package init(now: ContinuousClock.Instant) {
         lastCaptureAt = now
         lastStoredAt = now
     }
@@ -50,24 +50,24 @@ public struct CaptureScheduler: Sendable {
     }
 
     /// Whether no capture has been attempted for 30 s.
-    public func needsIdleCapture(now: ContinuousClock.Instant) -> Bool {
+    package func needsIdleCapture(now: ContinuousClock.Instant) -> Bool {
         now - lastCaptureAt >= Self.idleCaptureInterval
     }
 
     /// The request for a tick that drained no trigger: an idle capture if one is due, otherwise the
     /// held soft checkpoint once its floor has passed. A held checkpoint's tokens join the idle
     /// capture in `decide`.
-    public mutating func pollActivity(now: ContinuousClock.Instant) -> TriggerRequest? {
+    package mutating func pollActivity(now: ContinuousClock.Instant) -> TriggerRequest? {
         if needsIdleCapture(now: now) { return TriggerRequest(.idle) }
         return promoteDeferred(now: now)
     }
 
     /// Whether the 200 ms debounce has passed. Also gates the visual probe.
-    public func canCapture(now: ContinuousClock.Instant) -> Bool {
+    package func canCapture(now: ContinuousClock.Instant) -> Bool {
         now - lastCaptureAt >= Self.minCaptureInterval
     }
 
-    public mutating func decide(_ request: TriggerRequest, now: ContinuousClock.Instant) -> Decision {
+    package mutating func decide(_ request: TriggerRequest, now: ContinuousClock.Instant) -> Decision {
         // The first frame of a new app or window is never deduped against a stale hash.
         if request.trigger == .appSwitch || request.trigger == .windowFocus {
             lastContentHash = nil
@@ -98,12 +98,12 @@ public struct CaptureScheduler: Sendable {
     }
 
     /// Drops the held soft checkpoint (the recording gate closed) and returns its tokens.
-    public mutating func discardDeferred() -> [UUID] {
+    package mutating func discardDeferred() -> [UUID] {
         deferred.take()?.tokens ?? []
     }
 
     /// Records a capture attempt, whatever its outcome. Restarts the debounce, checkpoint and idle clocks.
-    public mutating func markCaptured(now: ContinuousClock.Instant) {
+    package mutating func markCaptured(now: ContinuousClock.Instant) {
         lastCaptureAt = now
     }
 
@@ -112,7 +112,7 @@ public struct CaptureScheduler: Sendable {
     ///
     /// A frame is skipped only when dedup applies (not a hard checkpoint, and under 30 s since the last
     /// stored frame) and its non-zero hash equals the previous stored frame's.
-    public func shouldStore(hash: Int64?, trigger: CaptureTrigger, now: ContinuousClock.Instant) -> Bool {
+    package func shouldStore(hash: Int64?, trigger: CaptureTrigger, now: ContinuousClock.Instant) -> Bool {
         let dedupApplies = !trigger.isHardCheckpoint && now - lastStoredAt < Self.dedupWindow
         guard dedupApplies, let hash, hash != 0, let lastContentHash else { return true }
         return hash != lastContentHash
@@ -120,7 +120,7 @@ public struct CaptureScheduler: Sendable {
 
     /// Records a stored frame and its `content_hash`: the Accessibility text's hash, or the OCR text's
     /// when the window had no Accessibility text, or nil when it had neither.
-    public mutating func recordStored(hash: Int64?, now: ContinuousClock.Instant) {
+    package mutating func recordStored(hash: Int64?, now: ContinuousClock.Instant) {
         lastContentHash = hash
         lastStoredAt = now
     }

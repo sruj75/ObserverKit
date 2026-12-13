@@ -2,12 +2,12 @@ import AppKit
 import ObserverCore
 import ObserverMac
 
-/// Manual checks for single macOS adapters: `NeuroprodObserver --probe <mode>`.
+/// Manual checks for single macOS adapters: `observer-probe <mode>`.
 /// Each mode starts one adapter and logs what it sees. Capture and clipboard are exercised by the
-/// pipeline itself (run without arguments), so they have no probe of their own.
+/// whole pipeline (`observer` mode), so they have no probe of their own.
 @MainActor
 enum AdapterProbe {
-    static let modes = ["system", "input", "focus", "click", "text", "browser"]
+    static let modes = ["system", "input", "focus", "click", "text", "browser", "observer"]
     nonisolated static let policy = PrivacyPolicy()
     /// Keeps the adapters alive while the run loop runs.
     static var retained: [AnyObject] = []
@@ -21,6 +21,7 @@ enum AdapterProbe {
         case "click": click()
         case "text": Task { await text(delay: arguments.first.flatMap(Double.init) ?? 3) }
         case "browser": Task { await browser() }
+        case "observer": ObserverMode.run()
         default:
             log("unknown mode; use one of: \(modes.joined(separator: ", "))")
             exit(2)
@@ -119,8 +120,8 @@ enum AdapterProbe {
         exit(0)
     }
 
-    /// Reports Automation status only: the menu's private-window check row is the one place that
-    /// requests it (observer-app spec).
+    /// Reports Automation status only: `observer` mode's `request browserCheck` is the one place
+    /// that requests it.
     static func browser() async {
         let probe = BrowserPrivacyProbe()
         retained.append(probe)

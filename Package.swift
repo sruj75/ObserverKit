@@ -2,10 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "NeuroprodObserver",
+    name: "ObserverKit",
     platforms: [.macOS(.v14)],
     products: [
-        .executable(name: "NeuroprodObserver", targets: ["NeuroprodObserver"]),
+        .library(name: "ObserverKit", targets: ["ObserverKit"]),
+        .executable(name: "observer-probe", targets: ["ObserverProbe"]),
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.0.0"),
@@ -21,10 +22,15 @@ let package = Package(
             name: "ObserverMac",
             dependencies: ["ObserverCore"]
         ),
-        // Menu bar app: wiring, Recorder, CaptureEngine, UI.
-        .executableTarget(
-            name: "NeuroprodObserver",
+        // The library: pipeline wiring, Recorder, CaptureEngine.
+        .target(
+            name: "ObserverKit",
             dependencies: ["ObserverCore", "ObserverMac"]
+        ),
+        // Developer-only probe: runs single adapters, or the whole observer headless.
+        .executableTarget(
+            name: "ObserverProbe",
+            dependencies: ["ObserverKit", "ObserverCore", "ObserverMac"]
         ),
         .testTarget(
             name: "ObserverCoreTests",

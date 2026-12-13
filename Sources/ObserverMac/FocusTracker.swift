@@ -4,7 +4,7 @@ import ObserverCore
 import os
 
 /// A focus event for the Recorder to stamp and store.
-public enum FocusChange: Sendable, Equatable {
+package enum FocusChange: Sendable, Equatable {
     case appSwitch(name: String, pid: Int32, element: ElementContext?, timestamp: Date)
     case windowFocus(app: String, title: String?, element: ElementContext?, timestamp: Date)
 }
@@ -26,8 +26,8 @@ public enum FocusChange: Sendable, Equatable {
 /// app, excluded ones included (without their window title), for consumers that check it
 /// themselves.
 @MainActor
-public final class FocusTracker {
-    public let changes: AsyncStream<FocusChange>
+package final class FocusTracker {
+    package let changes: AsyncStream<FocusChange>
     private let continuation: AsyncStream<FocusChange>.Continuation
     private let policy: PrivacyPolicy
     private let snapshot = OSAllocatedUnfairLock(initialState: FocusSnapshot.none)
@@ -53,17 +53,17 @@ public final class FocusTracker {
         kAXTitleChangedNotification,
     ]
 
-    public init(policy: PrivacyPolicy) {
+    package init(policy: PrivacyPolicy) {
         self.policy = policy
         (changes, continuation) = AsyncStream.makeStream(of: FocusChange.self)
     }
 
     /// The latest snapshot; readable from any thread.
-    public nonisolated var current: FocusSnapshot {
+    package nonisolated var current: FocusSnapshot {
         snapshot.withLock { $0 }
     }
 
-    public func start() {
+    package func start() {
         let center = NSWorkspace.shared.notificationCenter
         for name in [
             NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
@@ -79,7 +79,7 @@ public final class FocusTracker {
 
     /// Removes every observer and leaves the observed app's `AXManualAccessibility` off, then
     /// ends `changes`.
-    public func stop() {
+    package func stop() {
         stopped = true
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers.forEach(center.removeObserver)
@@ -94,7 +94,7 @@ public final class FocusTracker {
     }
 
     /// Call when Accessibility is granted after start, so the observer attaches.
-    public func accessibilityChanged() {
+    package func accessibilityChanged() {
         scheduleRefresh(hint: nil)
     }
 

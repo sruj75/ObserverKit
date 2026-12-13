@@ -2,8 +2,8 @@
 ///
 /// FNV-1a 64 over the UTF-8 bytes, as a bit-cast `Int64`. Stable across launches, unlike Swift's
 /// per-process seeded `Hasher`, so stored hashes stay comparable.
-public enum ContentHash {
-    public static func of(_ text: String) -> Int64 {
+package enum ContentHash {
+    package static func of(_ text: String) -> Int64 {
         var hash = FNV1a()
         for byte in text.utf8 {
             hash.combine(byte)

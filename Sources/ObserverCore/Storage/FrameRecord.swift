@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where a frame's `full_text` came from: `frames.text_source`.
-public enum TextSource: String, Sendable, CaseIterable {
+package enum TextSource: String, Sendable, CaseIterable {
     case accessibility
     case ocr
     /// Accessibility text plus OCR text.
@@ -9,21 +9,21 @@ public enum TextSource: String, Sendable, CaseIterable {
 }
 
 /// One `frames` row before it is stored. `id` and `snapshot_path` are assigned by `EventWriter`.
-public struct FrameRecord: Sendable, Equatable {
-    public var timestamp: Date
+package struct FrameRecord: Sendable, Equatable {
+    package var timestamp: Date
     /// The captured display; stored as `device_name` `monitor_<id>`.
-    public var displayID: UInt32
-    public var appName: String?
-    public var windowName: String?
-    public var browserURL: String?
-    public var focused: Bool
-    public var accessibilityText: String?
-    public var fullText: String?
-    public var textSource: TextSource?
-    public var captureTrigger: CaptureTrigger
-    public var contentHash: Int64?
+    package var displayID: UInt32
+    package var appName: String?
+    package var windowName: String?
+    package var browserURL: String?
+    package var focused: Bool
+    package var accessibilityText: String?
+    package var fullText: String?
+    package var textSource: TextSource?
+    package var captureTrigger: CaptureTrigger
+    package var contentHash: Int64?
 
-    public init(
+    package init(
         timestamp: Date,
         displayID: UInt32,
         appName: String? = nil,
@@ -49,5 +49,5 @@ public struct FrameRecord: Sendable, Equatable {
         self.contentHash = contentHash
     }
 
-    public var deviceName: String { "monitor_\(displayID)" }
+    package var deviceName: String { "monitor_\(displayID)" }
 }

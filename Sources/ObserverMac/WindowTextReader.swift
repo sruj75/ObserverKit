@@ -3,31 +3,31 @@ import Foundation
 import ObserverCore
 
 /// The focused window's identity and visible text.
-public struct WindowText: Sendable, Equatable {
-    public enum Truncation: Sendable, Equatable {
+package struct WindowText: Sendable, Equatable {
+    package enum Truncation: Sendable, Equatable {
         case maxNodes
         case timeout
     }
 
-    public var appName: String
-    public var pid: Int32
-    public var windowTitle: String?
-    public var windowIdentifier: String?
+    package var appName: String
+    package var pid: Int32
+    package var windowTitle: String?
+    package var windowIdentifier: String?
     /// The window's frame in global points, for picking the display and cropping OCR.
-    public var windowFrame: ScreenRect?
-    public var browserURL: String?
+    package var windowFrame: ScreenRect?
+    package var browserURL: String?
     /// Each piece of text with the role it came from, for `TextQuality.isThin`.
-    public var nodes: [TextNode]
+    package var nodes: [TextNode]
     /// The text joined with "\n", at most 50,000 bytes.
-    public var text: String
-    public var truncation: Truncation?
+    package var text: String
+    package var truncation: Truncation?
 
-    public var privacyTarget: PrivacyTarget {
+    package var privacyTarget: PrivacyTarget {
         PrivacyTarget(appName: appName, pid: pid, windowTitle: windowTitle, windowIdentifier: windowIdentifier)
     }
 }
 
-public enum WindowTextResult: Sendable, Equatable {
+package enum WindowTextResult: Sendable, Equatable {
     case text(WindowText)
     /// The gate refused the window; nothing below it was read.
     case skipped(PrivacyTarget)
@@ -53,24 +53,24 @@ public enum WindowTextResult: Sendable, Equatable {
 ///
 /// Guarantee: no element below the window is read unless the gate allowed it, and an excluded app
 /// is never touched at all.
-public final class WindowTextReader: Sendable {
-    public static let maxDepth = 35
-    public static let maxNodes = 5000
-    public static let walkTimeout: Duration = .milliseconds(250)
+package final class WindowTextReader: Sendable {
+    package static let maxDepth = 35
+    package static let maxNodes = 5000
+    package static let walkTimeout: Duration = .milliseconds(250)
     static let yieldInterval = 100
 
     private static let nodeAttributes = [kAXRoleAttribute, kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute]
 
     private let policy: PrivacyPolicy
 
-    public init(policy: PrivacyPolicy) {
+    package init(policy: PrivacyPolicy) {
         self.policy = policy
     }
 
     /// `gate` runs on the walk queue with the window's identity; return false to skip the walk
     /// (for example `PrivacyPolicy.allowsFrame`, which may ask `BrowserPrivacyProbe`). The click
     /// and focus reads don't use this queue, so a slow gate delays only walks.
-    public func read(pid: Int32, appName: String, gate: @escaping @Sendable (PrivacyTarget) -> Bool) async -> WindowTextResult {
+    package func read(pid: Int32, appName: String, gate: @escaping @Sendable (PrivacyTarget) -> Bool) async -> WindowTextResult {
         await AXQueue.walk.run { [policy] in Self.read(pid: pid, appName: appName, policy: policy, gate: gate) }
     }
 

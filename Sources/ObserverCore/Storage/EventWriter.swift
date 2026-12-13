@@ -12,14 +12,14 @@ import os
 ///   events of its trigger tokens, which are resolved through the rowids of the last 1000 events.
 /// - Database writes run synchronously on the actor, so a flush never interleaves with another
 ///   flush or frame insert.
-public actor EventWriter {
-    public typealias Sleep = @Sendable (Duration) async throws -> Void
+package actor EventWriter {
+    package typealias Sleep = @Sendable (Duration) async throws -> Void
 
-    public static let maxBatch = 100
-    public static let flushDelay: Duration = .seconds(1)
-    public static let maxPending = 1000
+    package static let maxBatch = 100
+    package static let flushDelay: Duration = .seconds(1)
+    package static let maxPending = 1000
     /// Tokens kept for frame linking: the last 1000 stored events.
-    public static let tokenCapacity = 1000
+    package static let tokenCapacity = 1000
 
     private struct PendingEvent: Sendable {
         let token: UUID
@@ -39,7 +39,7 @@ public actor EventWriter {
 
     /// `snapshots` is where frame JPEGs go; a frame inserted without a JPEG (no Screen Recording)
     /// has no snapshot. `sleep` waits out the flush timer; tests replace it.
-    public init(
+    package init(
         database: AppDatabase,
         snapshots: SnapshotStore,
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
@@ -50,9 +50,9 @@ public actor EventWriter {
     }
 
     /// Number of events waiting to be written.
-    public var pendingCount: Int { pending.count }
+    package var pendingCount: Int { pending.count }
 
-    public func append(_ event: UIEvent) {
+    package func append(_ event: UIEvent) {
         pending.append(PendingEvent(token: event.token, row: event.columns))
         dropOverflow()
         if pending.count >= Self.maxBatch && !flushFailing {
@@ -65,7 +65,7 @@ public actor EventWriter {
     /// Writes every pending event, at most `maxBatch` per transaction. Returns false if a write
     /// failed; the unwritten events stay pending and the timer retries them.
     @discardableResult
-    public func flush() -> Bool {
+    package func flush() -> Bool {
         while !pending.isEmpty {
             let batch = pending.prefix(Self.maxBatch)
             do {
@@ -91,7 +91,7 @@ public actor EventWriter {
     /// Stores a frame, with its JPEG when one is given (nil: no snapshot), and links the events of
     /// `tokens` to it. Pending events are written first. If the row cannot be stored, the JPEG is
     /// deleted and the error rethrown. Returns the frame's id.
-    public func insertFrame(_ frame: FrameRecord, jpeg: Data? = nil, tokens: [UUID] = []) throws -> Int64 {
+    package func insertFrame(_ frame: FrameRecord, jpeg: Data? = nil, tokens: [UUID] = []) throws -> Int64 {
         let rows = flushedRows(for: tokens)
         var snapshot: URL?
         if let jpeg {
@@ -112,7 +112,7 @@ public actor EventWriter {
 
     /// Links the events of `tokens` to an already stored frame: the scheduler's debounced case,
     /// where the screen is unchanged since that frame. Pending events are written first.
-    public func link(tokens: [UUID], toFrame frameID: Int64) throws {
+    package func link(tokens: [UUID], toFrame frameID: Int64) throws {
         let rows = flushedRows(for: tokens)
         guard !rows.isEmpty else { return }
         try database.pool.write { db in try Self.link(rows, to: frameID, db) }
@@ -120,7 +120,7 @@ public actor EventWriter {
 
     /// Stops the timer and writes pending events. Call on quit, after input observation stopped.
     @discardableResult
-    public func shutdown() -> Bool {
+    package func shutdown() -> Bool {
         cancelTimer()
         return flush()
     }

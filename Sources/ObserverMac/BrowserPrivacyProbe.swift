@@ -13,21 +13,21 @@ import os
 ///   callers share one `osascript` run. Answers are reused for 2 s; a failed query backs off 30 s.
 /// - The query runs `/usr/bin/osascript -e` with the catalog's script and parses its output; a
 ///   non-zero exit is a failed query. It has no timeout of its own.
-/// - `requestPermission` is the only place that may prompt; only the menu calls it.
-public final class BrowserPrivacyProbe: @unchecked Sendable {
+/// - `requestPermission` is the only place that may prompt; only an explicit request calls it.
+package final class BrowserPrivacyProbe: @unchecked Sendable {
     private let queryLock = NSLock()
     private var cache = BrowserIncognitoCache()
     private let permissions = OSAllocatedUnfairLock(initialState: AutomationPermissionCache())
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "browser-privacy")
 
-    public init() {}
+    package init() {}
 
     /// Whether the browser reports the window titled `title` as incognito. False when the app is not
     /// a queryable browser, permission is missing, or the query failed; the title checks in
     /// `PrivacyPolicy.allowsFrame` and `excludedScreenWindows` (and the identifier check for frames)
     /// still apply.
-    public func isIncognito(appName: String?, title: String?) -> Bool {
+    package func isIncognito(appName: String?, title: String?) -> Bool {
         guard let title, let target = BrowserAutomationTarget.target(forAppName: appName),
               target.appleScriptName != nil, isGranted(bundleID: target.bundleID)
         else { return false }
@@ -37,7 +37,7 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
     }
 
     /// Whether Automation permission for `bundleID` is granted, without prompting.
-    public func isGranted(bundleID: String) -> Bool {
+    package func isGranted(bundleID: String) -> Bool {
         let now = ContinuousClock.now
         if let cached = permissions.withLock({ $0.cached(bundleID, now: now) }) { return cached }
         let granted = Self.determinePermission(bundleID: bundleID, ask: false) == noErr
@@ -46,10 +46,10 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
     }
 
     /// The running browsers that can be queried, each with whether Automation permission is
-    /// granted, for the menu's private-window check row. Asks macOS every time (no prompt), so the
-    /// row shows a grant or revoke made in System Settings, and records the answer for the frame
+    /// granted, for the private-window check's status. Asks macOS every time (no prompt), so the
+    /// status shows a grant or revoke made in System Settings, and records the answer for the frame
     /// gate. Talks to each browser, so call it off the main thread.
-    public func runningBrowsers() -> [(browser: BrowserAutomationTarget, granted: Bool)] {
+    package func runningBrowsers() -> [(browser: BrowserAutomationTarget, granted: Bool)] {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleIdentifier?.lowercased() })
         return BrowserAutomationTarget.all
             .filter { $0.appleScriptName != nil && running.contains($0.bundleID.lowercased()) }
@@ -61,7 +61,7 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
     }
 
     /// What `requestPermission` got.
-    public enum RequestOutcome: Sendable, Equatable {
+    package enum RequestOutcome: Sendable, Equatable {
         case granted
         /// Not granted now: the user declined the prompt, or the browser isn't running.
         case notGranted
@@ -71,8 +71,8 @@ public final class BrowserPrivacyProbe: @unchecked Sendable {
 
     /// Asks macOS for Automation permission for `bundleID`, showing its prompt if the user hasn't
     /// answered yet. Blocks while the prompt is up, so it runs off the main thread. The browser
-    /// must be running. Only the menu's private-window check row calls this.
-    public func requestPermission(bundleID: String) async -> RequestOutcome {
+    /// must be running. Only an explicit request for the private-window check calls this.
+    package func requestPermission(bundleID: String) async -> RequestOutcome {
         let outcome = await DispatchQueue.global(qos: .userInitiated).perform { () -> RequestOutcome in
             let current = Self.determinePermission(bundleID: bundleID, ask: false)
             if current == noErr { return .granted }

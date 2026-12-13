@@ -1,14 +1,14 @@
 import Foundation
 
 /// What the user lets the Recorder record.
-public struct RecorderSettings: Sendable, Equatable {
-    public var recordTypedText: Bool
-    public var captureKeystrokes: Bool
-    public var captureMouseMove: Bool
-    public var captureClipboard: Bool
-    public var captureClipboardContent: Bool
+package struct RecorderSettings: Sendable, Equatable {
+    package var recordTypedText: Bool
+    package var captureKeystrokes: Bool
+    package var captureMouseMove: Bool
+    package var captureClipboard: Bool
+    package var captureClipboardContent: Bool
 
-    public init(
+    package init(
         recordTypedText: Bool = true, captureKeystrokes: Bool = false, captureMouseMove: Bool = false,
         captureClipboard: Bool = true, captureClipboardContent: Bool = true
     ) {
@@ -21,7 +21,7 @@ public struct RecorderSettings: Sendable, Equatable {
 }
 
 /// Something the Recorder actor must do.
-public enum RecorderOutput: Sendable, Equatable {
+package enum RecorderOutput: Sendable, Equatable {
     /// Store this event (`EventWriter.append`).
     case event(UIEvent)
     /// Ask the capture loop for a frame.
@@ -33,7 +33,7 @@ public enum RecorderOutput: Sendable, Equatable {
 }
 
 /// The recording gate opened or closed.
-public enum GateChange: Sendable, Equatable {
+package enum GateChange: Sendable, Equatable {
     /// A new session started; run these outputs (the `app_switch` checkpoint).
     case opened([RecorderOutput])
     /// Buffered typing and scrolling were discarded; the capture side should drop its pending
@@ -56,9 +56,9 @@ public enum GateChange: Sendable, Equatable {
 /// typing and scrolling), dropping anything stamped before the gate last opened, sessions, and the
 /// settings toggles. Keys, text, moves and scrolls are attributed to `RawInput.focus`, the focus
 /// when the tap saw them.
-public struct RecorderCore: Sendable {
-    public var settings: RecorderSettings
-    public private(set) var sessionID: UUID
+package struct RecorderCore: Sendable {
+    package var settings: RecorderSettings
+    package private(set) var sessionID: UUID
     private var sessionStart: Date
     private var gateOpenedAt: Date
     private var userPaused: Bool
@@ -67,9 +67,9 @@ public struct RecorderCore: Sendable {
     private var scroll = ScrollBuffer()
     private var moves = MouseMoveThrottle()
     /// The last key-down seen, for the visual check's quiet window.
-    public private(set) var lastKeyDownAt: ContinuousClock.Instant?
+    package private(set) var lastKeyDownAt: ContinuousClock.Instant?
 
-    public init(
+    package init(
         settings: RecorderSettings = RecorderSettings(), userPaused: Bool = false, systemSuspended: Bool = false,
         now: Date, sessionID: UUID = UUID(), redact: @escaping @Sendable (String) -> String = PIIRedactor.redact
     ) {
@@ -83,16 +83,16 @@ public struct RecorderCore: Sendable {
     }
 
     /// `!userPaused && !systemSuspended`.
-    public var isRecording: Bool { !userPaused && !systemSuspended }
+    package var isRecording: Bool { !userPaused && !systemSuspended }
 
     /// When the open typing burst or scroll gesture ends on its own; call `flushDue` then.
-    public var deadline: ContinuousClock.Instant? {
+    package var deadline: ContinuousClock.Instant? {
         [text.deadline, scroll.deadline].compactMap { $0 }.min()
     }
 
     // MARK: Input
 
-    public mutating func input(_ input: RawInput) -> [RecorderOutput] {
+    package mutating func input(_ input: RawInput) -> [RecorderOutput] {
         guard accepts(input.timestamp) else { return [] }
         let context = EventContext(appName: input.focus.appName, windowTitle: input.focus.windowTitle)
         let stamp = stamp(input.timestamp)
@@ -131,7 +131,7 @@ public struct RecorderCore: Sendable {
     }
 
     /// A mouse-down attributed by `ClickAttributor` (which applied `allowsClick`).
-    public mutating func click(
+    package mutating func click(
         _ input: RawInput, appName: String, windowTitle: String, element: ElementContext?, browserURL: String?
     ) -> [RecorderOutput] {
         guard accepts(input.timestamp), case .mouseDown(let button, let clickCount) = input.kind else { return [] }
@@ -144,13 +144,13 @@ public struct RecorderCore: Sendable {
 
     // MARK: Focus and clipboard
 
-    public mutating func appSwitch(name: String, pid: Int32, element: ElementContext?, timestamp: Date) -> [RecorderOutput] {
+    package mutating func appSwitch(name: String, pid: Int32, element: ElementContext?, timestamp: Date) -> [RecorderOutput] {
         guard accepts(timestamp) else { return [] }
         let event = UIEvent.appSwitch(name: name, pid: pid, element: element, stamp: stamp(timestamp))
         return [.event(event), .trigger(TriggerRequest(.appSwitch, tokens: [event.token]))]
     }
 
-    public mutating func windowFocus(app: String, title: String?, element: ElementContext?, timestamp: Date) -> [RecorderOutput] {
+    package mutating func windowFocus(app: String, title: String?, element: ElementContext?, timestamp: Date) -> [RecorderOutput] {
         guard accepts(timestamp) else { return [] }
         let event = UIEvent.windowFocus(app: app, title: title, element: element, stamp: stamp(timestamp))
         return [.event(event), .trigger(TriggerRequest(.windowFocus, tokens: [event.token]))]
@@ -158,7 +158,7 @@ public struct RecorderCore: Sendable {
 
     /// A pasteboard change from `ClipboardMonitor`, attributed to the focus it happened in. The
     /// text is dropped when clipboard-content recording is off.
-    public mutating func clipboard(_ operation: ClipboardOperation, text: String?, focus: FocusSnapshot, timestamp: Date) -> [RecorderOutput] {
+    package mutating func clipboard(_ operation: ClipboardOperation, text: String?, focus: FocusSnapshot, timestamp: Date) -> [RecorderOutput] {
         guard settings.captureClipboard, accepts(timestamp) else { return [] }
         let event = UIEvent.clipboard(
             operation, content: settings.captureClipboardContent ? text : nil,
@@ -169,22 +169,22 @@ public struct RecorderCore: Sendable {
     // MARK: Buffers
 
     /// Ends the typing burst and scroll gesture whose deadline has passed.
-    public mutating func flushDue(now: ContinuousClock.Instant) -> [RecorderOutput] {
+    package mutating func flushDue(now: ContinuousClock.Instant) -> [RecorderOutput] {
         (text.flushIfDue(now: now).map(textEnded) ?? []) + (scroll.flushIfDue(now: now).map(scrollEnded) ?? [])
     }
 
     /// Ends everything buffered now (shutdown).
-    public mutating func flushAll() -> [RecorderOutput] {
+    package mutating func flushAll() -> [RecorderOutput] {
         (text.flush().map(textEnded) ?? []) + (scroll.flush().map(scrollEnded) ?? [])
     }
 
     // MARK: Gate
 
-    public mutating func setUserPaused(_ paused: Bool, now: Date) -> GateChange? {
+    package mutating func setUserPaused(_ paused: Bool, now: Date) -> GateChange? {
         updateGate(now: now) { $0.userPaused = paused }
     }
 
-    public mutating func setSystemSuspended(_ suspended: Bool, now: Date) -> GateChange? {
+    package mutating func setSystemSuspended(_ suspended: Bool, now: Date) -> GateChange? {
         updateGate(now: now) { $0.systemSuspended = suspended }
     }
 

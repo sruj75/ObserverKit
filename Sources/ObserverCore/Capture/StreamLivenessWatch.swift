@@ -4,21 +4,21 @@
 /// (idle-status samples), and the sequence counts every callback. A sequence that stays flat across
 /// captures for 4 s means the callback has wedged and the latest frame is stale. Recoveries are at
 /// least 30 s apart.
-public struct StreamLivenessWatch: Sendable {
-    public static let stallTimeout: Duration = .seconds(4)
-    public static let recoveryCooldown: Duration = .seconds(30)
+package struct StreamLivenessWatch: Sendable {
+    package static let stallTimeout: Duration = .seconds(4)
+    package static let recoveryCooldown: Duration = .seconds(30)
 
     private var lastSequence: UInt64?
     private var lastAdvance: ContinuousClock.Instant
     private var lastRecovery: ContinuousClock.Instant?
 
-    public init(now: ContinuousClock.Instant) {
+    package init(now: ContinuousClock.Instant) {
         lastAdvance = now
     }
 
     /// Feeds the stream's delivery sequence, read right after a capture; nil when no stream exists.
     /// Returns true when the stream looks frozen and should be rebuilt now.
-    public mutating func observe(sequence: UInt64?, now: ContinuousClock.Instant) -> Bool {
+    package mutating func observe(sequence: UInt64?, now: ContinuousClock.Instant) -> Bool {
         guard let sequence else {
             // No stream (released or rebuilding): nothing to judge.
             lastSequence = nil

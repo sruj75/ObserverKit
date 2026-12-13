@@ -5,8 +5,8 @@ import Foundation
 /// ISO-8601 in UTC with milliseconds (`2026-12-05T10:00:00.123Z`). A fixed width with `Z` sorts
 /// lexically in time order, so range queries can compare strings. Milliseconds are truncated, never
 /// rounded up into the next second.
-public enum DBTimestamp {
-    public static func string(_ date: Date) -> String {
+package enum DBTimestamp {
+    package static func string(_ date: Date) -> String {
         let (seconds, millis) = split(date)
         let t = utc(seconds)
         return String(
@@ -16,14 +16,14 @@ public enum DBTimestamp {
     }
 
     /// The UTC calendar day (`YYYY-MM-DD`), used as the snapshot folder name.
-    public static func utcDay(_ date: Date) -> String {
+    package static func utcDay(_ date: Date) -> String {
         let t = utc(split(date).seconds)
         return String(format: "%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday)
     }
 
     /// Milliseconds since 1970, truncated. The time is first rounded to whole microseconds so a
     /// value such as `.123` that `Double` holds as `.12299999…` still gives 123.
-    public static func epochMilliseconds(_ date: Date) -> Int64 {
+    package static func epochMilliseconds(_ date: Date) -> Int64 {
         let micros = Int64((date.timeIntervalSince1970 * 1_000_000).rounded())
         return micros >= 0 ? micros / 1000 : (micros - 999) / 1000
     }

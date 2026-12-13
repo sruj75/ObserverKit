@@ -4,8 +4,8 @@ import CoreGraphics
 import ObserverCore
 import os
 
-/// Something the rest of the app reacts to.
-public enum SystemEvent: Sendable, Equatable {
+/// Something the observer reacts to.
+package enum SystemEvent: Sendable, Equatable {
     /// Recording must stop (`true`) or may resume (`false`): screen lock, screensaver or sleep.
     case suspendedChanged(Bool)
     /// The screenshot stream must be rebuilt: after unlock, wake, or a display reconfiguration.
@@ -29,13 +29,13 @@ public enum SystemEvent: Sendable, Equatable {
 /// Permission changes go through `PermissionReporter`: nothing is reported for 10 s after unlock,
 /// wake or a display change, and a loss within 5 s of the previous loss is not reported again.
 @MainActor
-public final class SystemState {
-    public let events: AsyncStream<SystemEvent>
+package final class SystemState {
+    package let events: AsyncStream<SystemEvent>
     private let continuation: AsyncStream<SystemEvent>.Continuation
 
-    public var permissions: PermissionStatus { reporter.reported }
+    package var permissions: PermissionStatus { reporter.reported }
     private var reporter: PermissionReporter
-    public var isSuspended: Bool { locked || screensaverRunning || asleep }
+    package var isSuspended: Bool { locked || screensaverRunning || asleep }
 
     private var locked = false
     private var screensaverRunning = false
@@ -49,11 +49,11 @@ public final class SystemState {
     private var displayCallbackRegistered = false
 
     /// Safety-net poll for missed lock notifications.
-    public static let lockPollInterval: Duration = .seconds(5)
-    public static let permissionPollInterval: Duration = .seconds(3)
+    package static let lockPollInterval: Duration = .seconds(5)
+    package static let permissionPollInterval: Duration = .seconds(3)
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "system-state")
 
-    public init() {
+    package init() {
         (events, continuation) = AsyncStream.makeStream(of: SystemEvent.self)
         reporter = PermissionReporter(initial: Self.currentPermissions(inputTapCreated: nil, screenEnumerationEmpty: false))
         locked = Self.sessionIsLocked()
@@ -61,7 +61,7 @@ public final class SystemState {
 
     // MARK: Lifecycle
 
-    public func start() {
+    package func start() {
         let distributed = DistributedNotificationCenter.default()
         observe(distributed, "com.apple.screenIsLocked") { $0.setLocked(true) }
         observe(distributed, "com.apple.screenIsUnlocked") { $0.setLocked(false) }
@@ -88,7 +88,7 @@ public final class SystemState {
         })
     }
 
-    public func stop() {
+    package func stop() {
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
         tasks.forEach { $0.cancel() }
@@ -104,7 +104,7 @@ public final class SystemState {
 
     /// Records whether the event tap was created, which is trusted over
     /// `CGPreflightListenEventAccess`. No probe tap is created to check: one can inject ghost keys.
-    public func reportInputTap(created: Bool) {
+    package func reportInputTap(created: Bool) {
         inputTapCreated = created
         refreshPermissions()
     }
@@ -112,19 +112,19 @@ public final class SystemState {
     /// Records whether the last ScreenCaptureKit enumeration found displays: none while preflight
     /// says granted means the grant isn't effective, so Screen Recording is reported lost (subject
     /// to the grace and loss cooldown) until an enumeration finds displays again.
-    public func reportScreenEnumeration(displaysFound: Bool) {
+    package func reportScreenEnumeration(displaysFound: Bool) {
         guard screenEnumerationEmpty == displaysFound else { return }
         screenEnumerationEmpty = !displaysFound
         refreshPermissions()
     }
 
     /// Screen Recording is granted, but ScreenCaptureKit still finds no displays: the grant takes
-    /// effect only after the app restarts. The menu offers "Relaunch to apply".
-    public var screenRecordingNeedsRelaunch: Bool {
+    /// effect only after the host process restarts.
+    package var screenRecordingNeedsRelaunch: Bool {
         screenEnumerationEmpty && CGPreflightScreenCaptureAccess()
     }
 
-    public func refreshPermissions() {
+    package func refreshPermissions() {
         let current = Self.currentPermissions(inputTapCreated: inputTapCreated, screenEnumerationEmpty: screenEnumerationEmpty)
         guard let next = reporter.update(current, now: .now) else { return }
         continuation.yield(.permissionsChanged(next))
@@ -144,7 +144,7 @@ public final class SystemState {
 
     /// Asks macOS for a permission the first time (its prompt), and opens the System Settings pane
     /// when it was already asked.
-    public func request(_ permission: Permission) {
+    package func request(_ permission: Permission) {
         let key = "askedPermission.\(permission.rawValue)"
         let asked = UserDefaults.standard.bool(forKey: key)
         UserDefaults.standard.set(true, forKey: key)

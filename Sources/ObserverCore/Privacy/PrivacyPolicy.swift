@@ -1,17 +1,17 @@
 import Foundation
 
 /// The app and window a privacy decision is about: the focused one, or the clicked one for clicks.
-public struct PrivacyTarget: Sendable, Equatable {
-    public var appName: String?
-    public var pid: Int32?
-    public var windowTitle: String?
+package struct PrivacyTarget: Sendable, Equatable {
+    package var appName: String?
+    package var pid: Int32?
+    package var windowTitle: String?
     /// The window's `AXIdentifier`. Arc and Dia tag private windows here ("bigIncognitoBrowserWindow-…").
     /// Used for frames only.
-    public var windowIdentifier: String?
+    package var windowIdentifier: String?
     /// `BrowserIncognitoCache` answered that this window is incognito. Used for frames only.
-    public var browserSaysPrivate: Bool
+    package var browserSaysPrivate: Bool
 
-    public init(
+    package init(
         appName: String? = nil, pid: Int32? = nil, windowTitle: String? = nil,
         windowIdentifier: String? = nil, browserSaysPrivate: Bool = false
     ) {
@@ -31,19 +31,19 @@ public struct PrivacyTarget: Sendable, Equatable {
 /// - Frames also check private-window signals (`allowsFrame`).
 ///
 /// See the `capture-privacy` spec.
-public struct PrivacyPolicy: Sendable {
-    public static let defaultExcludedApps = [
+package struct PrivacyPolicy: Sendable {
+    package static let defaultExcludedApps = [
         "1Password", "Bitwarden", "LastPass", "Dashlane", "KeePassXC", "Keychain Access", "Credential Manager",
     ]
 
     /// Lowercased, with blank entries removed: an empty substring would match every app.
     private let excludedApps: [String]
     /// The observer's process: its clicks are never recorded and its windows never captured.
-    public let ownPID: Int32?
+    package let ownPID: Int32?
 
     /// `excludedApps` match case-insensitively by substring of the app name. `ownPID` defaults to
     /// this process, so clicks on the observer are dropped without the caller having to remember it.
-    public init(excludedApps: [String] = defaultExcludedApps, ownPID: Int32? = ProcessInfo.processInfo.processIdentifier) {
+    package init(excludedApps: [String] = defaultExcludedApps, ownPID: Int32? = ProcessInfo.processInfo.processIdentifier) {
         self.excludedApps = excludedApps
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { !$0.isEmpty }
@@ -51,21 +51,21 @@ public struct PrivacyPolicy: Sendable {
     }
 
     /// False for an excluded app, or when the app name is unknown.
-    public func shouldCaptureApp(_ appName: String?) -> Bool {
+    package func shouldCaptureApp(_ appName: String?) -> Bool {
         guard let appName, !appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return !AppNameMatch.containsAny(appName, of: excludedApps)
     }
 
     /// Whether `app_switch`, `window_focus`, `text`, `key`, `move`, `scroll` and `clipboard` may be
     /// recorded while `focus` is focused. Private windows are allowed.
-    public func allowsFocusEvents(_ focus: PrivacyTarget) -> Bool {
+    package func allowsFocusEvents(_ focus: PrivacyTarget) -> Bool {
         shouldCaptureApp(focus.appName)
     }
 
     /// Whether a click may be recorded: not the observer, not an excluded app, a non-blank window
     /// title, and a title without a private-browsing marker. The window identifier and browser
     /// answer are not checked.
-    public func allowsClick(_ target: PrivacyTarget) -> Bool {
+    package func allowsClick(_ target: PrivacyTarget) -> Bool {
         if let ownPID, target.pid == ownPID { return false }
         guard shouldCaptureApp(target.appName),
               let title = target.windowTitle,
@@ -76,7 +76,7 @@ public struct PrivacyPolicy: Sendable {
 
     /// Whether a frame may be captured while `focus` is focused. Not for an excluded app or a
     /// private window (identifier, browser answer, or title).
-    public func allowsFrame(_ focus: PrivacyTarget) -> Bool {
+    package func allowsFrame(_ focus: PrivacyTarget) -> Bool {
         shouldCaptureApp(focus.appName)
             && !Self.isPrivateWindowIdentifier(focus.windowIdentifier)
             && !focus.browserSaysPrivate
@@ -88,7 +88,7 @@ public struct PrivacyPolicy: Sendable {
     /// unfocused private window never shows in a whole-display frame. A window is private when its
     /// title has a private-browsing marker or `browserSaysPrivate` answers true; the browser is
     /// asked only when neither already decides. Windows without an id or an owner are skipped.
-    public static func excludedScreenWindows(
+    package static func excludedScreenWindows(
         _ windows: [ScreenWindow], excludedAppPIDs: Set<Int32>, browserSaysPrivate: (ScreenWindow) -> Bool
     ) -> Set<UInt32> {
         Set(windows
@@ -102,18 +102,18 @@ public struct PrivacyPolicy: Sendable {
 
     /// Whether a window `AXIdentifier` marks a private window: it contains "incognito" or
     /// "private", case-insensitively.
-    public static func isPrivateWindowIdentifier(_ identifier: String?) -> Bool {
+    package static func isPrivateWindowIdentifier(_ identifier: String?) -> Bool {
         guard let lower = identifier?.lowercased() else { return false }
         return lower.contains("incognito") || lower.contains("private")
     }
 
-    public static func isPrivateBrowsingTitle(_ title: String?) -> Bool {
+    package static func isPrivateBrowsingTitle(_ title: String?) -> Bool {
         title.map(PrivateBrowsingTitles.contains) ?? false
     }
 
     /// The role check is case-sensitive; the name check is a case-insensitive substring match.
     /// "pin" also matches names such as "Shipping"; that only loses data.
-    public static func isPasswordField(role: String?, name: String?) -> Bool {
+    package static func isPasswordField(role: String?, name: String?) -> Bool {
         if let role, role == "AXSecureTextField" || role == "PasswordBox" || role.contains("Password") {
             return true
         }

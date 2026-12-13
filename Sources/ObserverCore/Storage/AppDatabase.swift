@@ -1,31 +1,20 @@
 import Foundation
 import GRDB
 
-/// Today's totals shown in the menu.
-public struct ActivityCounts: Sendable, Equatable {
-    public var frames: Int
-    public var events: Int
-
-    public init(frames: Int, events: Int) {
-        self.frames = frames
-        self.events = events
-    }
-}
-
-/// The SQLite database: a GRDB `DatabasePool` in WAL mode with a 5 s busy timeout, so the menu and
-/// outside readers such as the `sqlite3` CLI can read while the app writes.
-public final class AppDatabase: Sendable {
+/// The SQLite database: a GRDB `DatabasePool` in WAL mode with a 5 s busy timeout, so outside
+/// readers such as the `sqlite3` CLI can read while the observer writes.
+package final class AppDatabase: Sendable {
     /// `~/Library/Application Support/NeuroprodObserver`.
-    public static var defaultDirectory: URL {
+    package static var defaultDirectory: URL {
         URL.applicationSupportDirectory.appendingPathComponent("NeuroprodObserver", isDirectory: true)
     }
 
-    public static let fileName = "db.sqlite"
+    package static let fileName = "db.sqlite"
 
     let pool: DatabasePool
 
     /// Opens (creating it and its folder if needed) the database at `path` and applies pending migrations.
-    public init(path: String) throws {
+    package init(path: String) throws {
         try FileManager.default.createDirectory(
             at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true
         )
@@ -39,23 +28,12 @@ public final class AppDatabase: Sendable {
     }
 
     /// Opens the database in `directory` (by default `defaultDirectory`).
-    public static func open(in directory: URL = defaultDirectory) throws -> AppDatabase {
+    package static func open(in directory: URL = defaultDirectory) throws -> AppDatabase {
         try AppDatabase(path: directory.appendingPathComponent(fileName).path)
     }
 
     func read<T: Sendable>(_ body: @Sendable (Database) throws -> T) throws -> T {
         try pool.read(body)
-    }
-
-    /// Frames and UI events stored since the start of the local day containing `now`.
-    public func todayCounts(now: Date = Date(), calendar: Calendar = .current) throws -> ActivityCounts {
-        let since = DBTimestamp.string(calendar.startOfDay(for: now))
-        return try pool.read { db in
-            ActivityCounts(
-                frames: try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM frames WHERE timestamp >= ?", arguments: [since]) ?? 0,
-                events: try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM ui_events WHERE timestamp >= ?", arguments: [since]) ?? 0
-            )
-        }
     }
 
     /// Ordered, named migrations. Never edit one that has shipped; add a new one.

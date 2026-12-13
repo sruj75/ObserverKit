@@ -2,23 +2,23 @@ import Foundation
 import ObserverCore
 
 /// The persisted settings, in `UserDefaults`. All but "Record typed text" and pause are changed
-/// with `defaults write` and read at launch.
-struct ObserverSettings: Sendable {
-    enum Key {
+/// with `defaults write` and read when the pipeline is created.
+package struct ObserverSettings: Sendable {
+    package enum Key {
         static let recordTypedText = "recordTypedText"
         static let userPaused = "userPaused"
-        static let captureKeystrokes = "captureKeystrokes"
-        static let captureMouseMove = "captureMouseMove"
-        static let captureClipboard = "captureClipboard"
-        static let captureClipboardContent = "captureClipboardContent"
+        package static let captureKeystrokes = "captureKeystrokes"
+        package static let captureMouseMove = "captureMouseMove"
+        package static let captureClipboard = "captureClipboard"
+        package static let captureClipboardContent = "captureClipboardContent"
         static let excludedApps = "excludedApps"
     }
 
-    var recorder: RecorderSettings
-    var userPaused: Bool
+    package var recorder: RecorderSettings
+    package var userPaused: Bool
     var excludedApps: [String]
 
-    static func load(from defaults: UserDefaults = .standard) -> ObserverSettings {
+    package static func load(from defaults: UserDefaults = .standard) -> ObserverSettings {
         let standard = RecorderSettings()
         defaults.register(defaults: [
             Key.recordTypedText: standard.recordTypedText,
@@ -40,7 +40,7 @@ struct ObserverSettings: Sendable {
             excludedApps: defaults.stringArray(forKey: Key.excludedApps) ?? PrivacyPolicy.defaultExcludedApps)
     }
 
-    /// Writes the settings the menu changes: pause and "Record typed text".
+    /// Writes the settings that change at runtime: pause and "Record typed text".
     func save(to defaults: UserDefaults = .standard) {
         defaults.set(userPaused, forKey: Key.userPaused)
         defaults.set(recorder.recordTypedText, forKey: Key.recordTypedText)

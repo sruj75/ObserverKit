@@ -1,7 +1,7 @@
 import Foundation
 
 /// `ui_events.event_type` values.
-public enum EventType: String, Sendable, CaseIterable {
+package enum EventType: String, Sendable, CaseIterable {
     case click
     case move
     case scroll
@@ -15,24 +15,24 @@ public enum EventType: String, Sendable, CaseIterable {
 /// The app and window an event is attributed to.
 ///
 /// Equality is the "same target" test for typing and scroll bursts: app name and window title.
-public struct EventContext: Sendable, Equatable {
-    public var appName: String?
-    public var windowTitle: String?
+package struct EventContext: Sendable, Equatable {
+    package var appName: String?
+    package var windowTitle: String?
 
-    public init(appName: String? = nil, windowTitle: String? = nil) {
+    package init(appName: String? = nil, windowTitle: String? = nil) {
         self.appName = appName
         self.windowTitle = windowTitle
     }
 }
 
 /// When an event happened: wall-clock time plus its place in the recording session.
-public struct EventStamp: Sendable, Equatable {
-    public var timestamp: Date
-    public var sessionID: UUID
+package struct EventStamp: Sendable, Equatable {
+    package var timestamp: Date
+    package var sessionID: UUID
     /// Milliseconds since the session started.
-    public var relativeMs: Int64
+    package var relativeMs: Int64
 
-    public init(timestamp: Date, sessionID: UUID, relativeMs: Int64) {
+    package init(timestamp: Date, sessionID: UUID, relativeMs: Int64) {
         self.timestamp = timestamp
         self.sessionID = sessionID
         self.relativeMs = relativeMs
@@ -40,11 +40,11 @@ public struct EventStamp: Sendable, Equatable {
 }
 
 /// One semantic UI event, destined for a `ui_events` row; `columns` maps it to the stored row.
-public struct UIEvent: Sendable, Equatable {
-    public static let maxWindowTitleBytes = 200
-    public static let maxClipboardBytes = 1000
+package struct UIEvent: Sendable, Equatable {
+    package static let maxWindowTitleBytes = 200
+    package static let maxClipboardBytes = 1000
 
-    public enum Kind: Sendable, Equatable {
+    package enum Kind: Sendable, Equatable {
         /// `button`: 0 left, 1 right.
         case click(x: Int, y: Int, button: Int, clickCount: Int, modifiers: Modifiers)
         case move(x: Int, y: Int)
@@ -60,15 +60,15 @@ public struct UIEvent: Sendable, Equatable {
     }
 
     /// In-memory id linking this event to the capture trigger it causes; never stored.
-    public let token: UUID
-    public let stamp: EventStamp
-    public let context: EventContext
+    package let token: UUID
+    package let stamp: EventStamp
+    package let context: EventContext
     /// URL of the clicked browser window; only `click(...)` takes one.
-    public let browserURL: String?
-    public let element: ElementContext?
-    public let kind: Kind
+    package let browserURL: String?
+    package let element: ElementContext?
+    package let kind: Kind
 
-    public init(
+    package init(
         token: UUID = UUID(),
         stamp: EventStamp,
         context: EventContext,
@@ -90,7 +90,7 @@ public struct UIEvent: Sendable, Equatable {
         self.kind = kind
     }
 
-    public var eventType: EventType {
+    package var eventType: EventType {
         switch kind {
         case .click: .click
         case .move: .move
@@ -104,7 +104,7 @@ public struct UIEvent: Sendable, Equatable {
     }
 
     /// A click attributed to the clicked app and window; the title is truncated to 200 bytes.
-    public static func click(
+    package static func click(
         x: Int, y: Int, button: Int, clickCount: Int, modifiers: Modifiers,
         appName: String, windowTitle: String, browserURL: String? = nil,
         element: ElementContext?, stamp: EventStamp
@@ -121,13 +121,13 @@ public struct UIEvent: Sendable, Equatable {
     /// The frontmost app changed. Its name goes to `app_name` and `text_content`, its pid to
     /// `app_pid`; the row has no window title. `element` is the focused element (built with
     /// `maxValueBytes: ElementContext.maxFocusedValueBytes`).
-    public static func appSwitch(name: String, pid: Int32, element: ElementContext? = nil, stamp: EventStamp) -> UIEvent {
+    package static func appSwitch(name: String, pid: Int32, element: ElementContext? = nil, stamp: EventStamp) -> UIEvent {
         UIEvent(stamp: stamp, context: EventContext(appName: name), element: element, kind: .appSwitch(pid: pid))
     }
 
     /// The app or its focused window title changed. The title is truncated to 200 bytes;
     /// `element` is the focused element (built with `maxValueBytes: ElementContext.maxFocusedValueBytes`).
-    public static func windowFocus(app: String, title: String?, element: ElementContext? = nil, stamp: EventStamp) -> UIEvent {
+    package static func windowFocus(app: String, title: String?, element: ElementContext? = nil, stamp: EventStamp) -> UIEvent {
         UIEvent(
             stamp: stamp,
             context: EventContext(appName: app, windowTitle: title?.truncatedUTF8(maxBytes: maxWindowTitleBytes)),
@@ -137,7 +137,7 @@ public struct UIEvent: Sendable, Equatable {
     }
 
     /// A clipboard operation. The content is truncated to 1000 bytes, then redacted.
-    public static func clipboard(
+    package static func clipboard(
         _ operation: ClipboardOperation, content: String?, context: EventContext, stamp: EventStamp,
         redact: (String) -> String = PIIRedactor.redact
     ) -> UIEvent {

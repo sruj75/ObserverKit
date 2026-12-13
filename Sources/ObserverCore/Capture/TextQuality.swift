@@ -1,38 +1,38 @@
 /// One piece of text from the focused window's Accessibility tree, with the role of its element.
-public struct TextNode: Sendable, Equatable {
-    public var role: String
-    public var text: String
+package struct TextNode: Sendable, Equatable {
+    package var role: String
+    package var text: String
 
-    public init(role: String, text: String) {
+    package init(role: String, text: String) {
         self.role = role
         self.text = text
     }
 }
 
 /// Whether Accessibility text is too thin to stand alone, so OCR should run as well.
-public enum TextQuality {
+package enum TextQuality {
     /// UI-control roles whose text is chrome, not document content.
-    public static let chromeRoles: Set<String> = [
+    package static let chromeRoles: Set<String> = [
         "AXButton", "AXMenuItem", "AXMenuBar", "AXMenu", "AXToolbar", "AXTabGroup", "AXTab",
         "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXDisclosureTriangle", "AXSlider",
         "AXIncrementor", "AXComboBox", "AXScrollBar",
     ]
 
     /// Canvas-rendered apps, matched in the lowercased window title.
-    public static let canvasTitlePatterns = [
+    package static let canvasTitlePatterns = [
         "google docs", "google sheets", "google slides", "google drawings",
         "figma", "excalidraw", "miro", "canva", "tldraw",
     ]
 
     /// Canvas-rendered apps, matched in the lowercased browser URL.
-    public static let canvasURLPatterns = [
+    package static let canvasURLPatterns = [
         "docs.google.com", "sheets.google.com", "slides.google.com",
         "figma.com", "excalidraw.com", "miro.com", "tldraw.com",
     ]
 
     /// Thin when the window is a known canvas app, when the nodes hold under 100 bytes of text, or when
     /// under 30% of those bytes come from non-chrome roles. Lengths are UTF-8 bytes.
-    public static func isThin(nodes: [TextNode], windowTitle: String?, browserURL: String?) -> Bool {
+    package static func isThin(nodes: [TextNode], windowTitle: String?, browserURL: String?) -> Bool {
         if let title = windowTitle?.lowercased(), canvasTitlePatterns.contains(where: title.contains) {
             return true
         }
