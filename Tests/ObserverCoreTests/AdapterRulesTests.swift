@@ -2,10 +2,8 @@ import Foundation
 import Testing
 @testable import ObserverCore
 
-/// Ports of screenpipe's `tree/macos.rs` role and text tests, plus the click/focus naming rules.
 @Suite struct AXRulesTests {
     @Test func skipRoles() {
-        // test_should_skip_role
         #expect(AXRules.skippedRoles.contains("AXScrollBar"))
         #expect(AXRules.skippedRoles.contains("AXImage"))
         #expect(AXRules.skippedRoles.contains("AXSecureTextField"))
@@ -14,7 +12,6 @@ import Testing
     }
 
     @Test func textRoles() {
-        // test_should_extract_text
         #expect(AXRules.textRoles.contains("AXStaticText"))
         #expect(AXRules.textRoles.contains("AXTextField"))
         #expect(AXRules.textRoles.contains("AXButton"))
@@ -23,7 +20,6 @@ import Testing
     }
 
     @Test func appendText() {
-        // test_append_text
         var buffer = ""
         AXRules.appendText("hello", to: &buffer)
         #expect(buffer == "hello")
@@ -42,7 +38,6 @@ import Testing
     }
 
     @Test func unwalkedApps() {
-        // apple_screenshot_ui_is_excluded_from_walks, and loginwindow from the excluded list
         #expect(AXRules.isUnwalkedApp("screencaptureui"))
         #expect(AXRules.isUnwalkedApp("Screenshot"))
         #expect(AXRules.isUnwalkedApp("loginwindow"))
@@ -52,7 +47,6 @@ import Testing
     }
 
     @Test func editableAndWindowRoles() {
-        // test_editable_role_detection, test_window_role_detection
         for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField", "AXSecureTextField"] {
             #expect(AXRules.isEditableRole(role))
         }
@@ -101,7 +95,7 @@ import Testing
     }
 }
 
-/// A fake Accessibility tree for the search ports.
+/// A fake Accessibility tree for the searches.
 private final class FakeNode {
     let role: String
     var url: String?
@@ -123,7 +117,6 @@ private final class FakeNode {
     static func group(_ children: [FakeNode]) -> FakeNode { FakeNode("AXGroup", children: children) }
 }
 
-/// Ports of screenpipe's `web_area_dfs` tests and `test_looks_like_url` / `test_is_browser`.
 @Suite struct BrowserURLTests {
     private func webArea(_ root: FakeNode, depthCap: Int = AXTreeSearch.webAreaDepthCap,
                          visitCap: Int = AXTreeSearch.webAreaVisitCap) -> (String??, Int) {
@@ -166,11 +159,11 @@ private final class FakeNode {
             FakeNode("AXWebArea", children: [FakeNode("AXTextField", value: "typed.example.com")]),
             FakeNode("AXToolbar", children: [
                 FakeNode("AXTextField", value: "search terms"),
-                FakeNode("AXComboBox", value: "github.com/screenpipe"),
+                FakeNode("AXComboBox", value: "github.com/apple/swift"),
             ]),
         ])
         let url = AXTreeSearch.addressBarURL(from: tree, role: { $0.role }, value: \.value, children: \.children)
-        #expect(url == "github.com/screenpipe")
+        #expect(url == "github.com/apple/swift")
     }
 
     @Test func addressBarDepthLimit() {
@@ -200,7 +193,7 @@ private final class FakeNode {
                     "Vivaldi", "Opera", "Zen", "Chromium"] {
             #expect(BrowserURLRules.isKnownBrowser(app))
         }
-        for app in ["Finder", "Terminal", "TextEdit", "Visual Studio Code", "screenpipe"] {
+        for app in ["Finder", "Terminal", "TextEdit", "Visual Studio Code", "Xcode"] {
             #expect(!BrowserURLRules.isKnownBrowser(app))
         }
     }
@@ -212,7 +205,7 @@ private final class FakeNode {
     }
 }
 
-/// `find_labeled_descendant_at`: entered only under the pointer, deepest match first, then smallest.
+/// Labeled-descendant search: entered only under the pointer, deepest match first, then smallest.
 @Suite struct LabeledDescendantTests {
     private func search(_ root: FakeNode, x: Double = 15, y: Double = 15, budget: Int = 96) -> AXTreeSearch.LabeledMatch<FakeNode>? {
         AXTreeSearch.labeledDescendant(
@@ -311,10 +304,8 @@ private final class FakeNode {
     }
 }
 
-/// Ports of screenpipe's `clamp_window_crop`, `focused_window_is_on_monitor` and `pick_monitor` cases.
 @Suite struct DisplayGeometryTests {
     @Test func clampWindowCrop() {
-        // clamp_window_crop_handles_edges_slivers_and_fullscreen
         func crop(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ fw: Int = 400, _ fh: Int = 300) -> PixelRect? {
             DisplayGeometry.clampCrop(x: x, y: y, width: w, height: h, imageWidth: fw, imageHeight: fh)
         }
@@ -353,7 +344,7 @@ private final class FakeNode {
     }
 
     @Test func pointHalfOpenEdges() {
-        // pick_monitor_basic_bounds: the seam belongs to the display on its right.
+        // The seam belongs to the display on its right.
         #expect(DisplayGeometry.display(at: 1511.9, 10, displays: displays) == 1)
         #expect(DisplayGeometry.display(at: 1512, 10, displays: displays) == 2)
         #expect(DisplayGeometry.display(at: 3432, 10, displays: displays) == nil)
@@ -391,11 +382,9 @@ private final class FakeNode {
     }
 }
 
-/// Ports of screenpipe's VS Code terminal tests (`tree/macos.rs`), plus the ancestor walk of
-/// `vscode_terminal_window_name` on a fake chain.
+/// VS Code terminal rules, including the ancestor walk on a fake chain.
 @Suite struct VSCodeRulesTests {
     @Test func knownApps() {
-        // test_is_vscode_like_matches_known_apps
         for name in ["code", "cursor", "windsurf", "vscodium", "positron", "void", "aide", "trae", "antigravity"] {
             #expect(VSCodeRules.isVSCodeLike(name))
         }
@@ -404,7 +393,6 @@ private final class FakeNode {
     }
 
     @Test func noFalsePositives() {
-        // test_is_vscode_like_no_false_positive_on_xcode, test_is_vscode_like_rejects_unrelated_apps
         #expect(!VSCodeRules.isVSCodeLike("xcode"))
         #expect(!VSCodeRules.isVSCodeLike("xcode.app"))
         #expect(!VSCodeRules.isVSCodeLike("finder"))
@@ -412,7 +400,6 @@ private final class FakeNode {
     }
 
     @Test func numberedTerminalNames() {
-        // test_parse_vscode_terminal_name_*
         #expect(VSCodeRules.parseTerminalName("Terminal 4, 2.1.150") == "Terminal - 2.1.150")
         #expect(VSCodeRules.parseTerminalName("Terminal 1, zsh") == "Terminal - zsh")
         #expect(VSCodeRules.parseTerminalName("Terminal 2, zsh Use \u{2325}F1 for terminal accessibility help") == "Terminal - zsh")
@@ -423,7 +410,6 @@ private final class FakeNode {
     }
 
     @Test func bareDescriptions() {
-        // test_parse_xterm_bare_desc_*
         #expect(VSCodeRules.parseBareDescription("zsh Use \u{2325}F1 for terminal accessibility help") == "Terminal - zsh")
         #expect(VSCodeRules.parseBareDescription("bash Use \u{2318}F1 for terminal accessibility help") == "Terminal - bash")
         #expect(VSCodeRules.parseBareDescription("fish Use ^F1 for terminal accessibility help") == "Terminal - fish")
@@ -435,7 +421,6 @@ private final class FakeNode {
     }
 
     @Test func terminalListGating() {
-        // test_terminal_list_gating_*
         #expect(!VSCodeRules.isTerminalList(role: "AXList", depth: 30, insideWebArea: false))
         #expect(VSCodeRules.isTerminalList(role: "AXList", depth: 20, insideWebArea: true))
         #expect(VSCodeRules.isTerminalList(role: "AXList", depth: 27, insideWebArea: true))

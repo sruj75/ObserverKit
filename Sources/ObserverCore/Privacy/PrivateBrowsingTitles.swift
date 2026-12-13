@@ -1,5 +1,5 @@
-/// Window-title indicators of incognito / private browsing: a port of screenpipe's
-/// `incognito/titles.rs` (strings from Chromium's `.xtb` and Firefox's `.ftl` translations).
+/// Window-title markers of incognito / private browsing, from Chromium's `.xtb` and Firefox's
+/// `.ftl` translations.
 ///
 /// The list errs broad: skipping a normal window costs less than recording a private one.
 /// Bare words like "private" are avoided so titles such as "Private API docs" still record.

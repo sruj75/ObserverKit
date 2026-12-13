@@ -3,14 +3,13 @@ import ObserverCore
 import ObserverMac
 import os
 
-/// Builds the recording pipeline and runs its lifecycle (task 7.3).
+/// Builds the recording pipeline and runs its lifecycle.
 ///
 /// - `start()` starts system state and the capture loop. UI event recording (focus tracking, the
-///   clipboard poll, the event tap) starts only with Accessibility, as screenpipe's
-///   `start_internal`: without it no event can be attributed to an app or window. It starts when
-///   `SystemState`'s 3 s re-check reports Accessibility granted. The event tap also needs Input
-///   Monitoring and is created again when the re-check reports it; without it focus and clipboard
-///   events are still recorded (screenpipe's reduced mode).
+///   clipboard poll, the event tap) starts only with Accessibility: without it no event can be
+///   attributed to an app or window. It starts when `SystemState`'s 3 s re-check reports
+///   Accessibility granted. The event tap also needs Input Monitoring and is created again when the
+///   re-check reports it; without it focus and clipboard events are still recorded.
 /// - `shutdown()` stops input observation (tap, focus observers, clipboard poll, system
 ///   notifications), drains what they already delivered, writes the open typing burst, stops the
 ///   capture loop, and flushes `EventWriter` last.

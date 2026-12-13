@@ -1,5 +1,4 @@
-/// Which permission changes to report: a port of screenpipe's `permission_monitor` grace and
-/// emit cooldown. `SystemState` reads the system and asks this what to publish.
+/// Which permission changes to report. `SystemState` reads the system and asks this what to publish.
 ///
 /// - For 10 s after unlock, wake or a display change (`startGrace`), changes are not reported.
 ///   Preflight checks briefly read "denied" while TCC catches up and the capture stream is
@@ -8,9 +7,7 @@
 /// - A permission lost within 5 s of its previous loss is not reported again, so toggling it in
 ///   System Settings doesn't flap; a restore is always reported.
 public struct PermissionReporter: Sendable {
-    /// Screenpipe's `WAKE_GRACE`.
     public static let grace: Duration = .seconds(10)
-    /// Screenpipe's `EMIT_COOLDOWN`, for losses.
     public static let lossCooldown: Duration = .seconds(5)
 
     /// The status last reported (or the initial one).
@@ -22,7 +19,7 @@ public struct PermissionReporter: Sendable {
         reported = initial
     }
 
-    /// Screenpipe's `notify_wake`: unlock, wake or a display change.
+    /// Unlock, wake or a display change.
     public mutating func startGrace(now: ContinuousClock.Instant) {
         graceUntil = now + Self.grace
     }

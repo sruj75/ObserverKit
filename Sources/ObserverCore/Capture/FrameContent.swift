@@ -1,6 +1,6 @@
 extension CaptureTrigger {
-    /// Whether this capture needs a one-off screenshot instead of the stream's latest frame
-    /// (screenpipe's `capture_needs_fresh_pixels`; a focused-app change also needs one).
+    /// Whether this capture needs a one-off screenshot instead of the stream's latest frame.
+    /// A focused-app change also needs one (`CaptureLoop.screenshotPlan`).
     public var needsFreshPixels: Bool {
         switch self {
         case .appSwitch, .windowFocus, .click, .visualChange: true
@@ -9,7 +9,7 @@ extension CaptureTrigger {
     }
 }
 
-/// A frame's stored text, as screenpipe's `paired_capture` chooses it.
+/// A frame's stored text.
 public struct FrameContent: Sendable, Equatable {
     public var accessibilityText: String?
     public var fullText: String?

@@ -2,25 +2,16 @@
 
 ## Purpose
 
-Defines the local on-disk data model for observed activity — the SQLite tables, their screenpipe-compatible names, screenshot file layout, and write durability — so other tools and future features can rely on it.
+Defines the local on-disk data model for observed activity — the SQLite tables, screenshot file layout, and write durability — so other tools and future features can rely on it.
 
 ## Requirements
 
 ### Requirement: Data location
 The system SHALL store its database at `~/Library/Application Support/NeuroprodObserver/db.sqlite` and screenshots under `~/Library/Application Support/NeuroprodObserver/snapshots/YYYY-MM-DD/`, named by the capture's UTC date, creating directories as needed.
 
-Screenpipe parity: `snapshot_writer.rs` names folders from the UTC capture time, and its retention compares folder names with a UTC cutoff.
-
 #### Scenario: First launch
 - **WHEN** the app launches for the first time
 - **THEN** the data directory and an initialized database exist at that location
-
-### Requirement: Screenpipe-compatible naming
-Tables, columns, and `event_type` / `capture_trigger` / `text_source` values that store the same thing as screenpipe SHALL use screenpipe's names. Columns screenpipe has but we do not use SHALL be omitted.
-
-#### Scenario: Comparing schemas
-- **WHEN** the `ui_events` table is inspected
-- **THEN** every column also present in screenpipe's `ui_events` has the same name and meaning
 
 ### Requirement: frames table
 The database SHALL have a `frames` table with columns `id`, `timestamp`, `device_name`, `app_name`, `window_name`, `browser_url`, `focused`, `snapshot_path`, `accessibility_text`, `full_text`, `text_source`, `capture_trigger`, `content_hash`, indexed by `timestamp`, by (`app_name`, `timestamp`), and by (`timestamp`, `device_name`).
@@ -41,7 +32,7 @@ The database SHALL have a `ui_events` table with columns `id`, `timestamp`, `ses
 
 #### Scenario: Element bounds format
 - **WHEN** a click on a 100×20 button at (10, 30) is stored
-- **THEN** `element_bounds` is a JSON object with `x` 10, `y` 30, `width` 100 and `height` 20, equal as a JSON value to what screenpipe writes
+- **THEN** `element_bounds` is a JSON object with `x` 10, `y` 30, `width` 100 and `height` 20
 
 ### Requirement: ui_events indexes
 The `ui_events` table SHALL be indexed by `timestamp`, `event_type`, `app_name`, `session_id`, and `frame_id`.
@@ -52,8 +43,6 @@ The `ui_events` table SHALL be indexed by `timestamp`, `event_type`, `app_name`,
 
 ### Requirement: Event-to-frame links
 An event's `frame_id` SHALL be set only while it is null, and only to a frame with the event's app name and window title, and with its URL when the event has one. Events without a window title, such as `app_switch` rows, SHALL stay unlinked.
-
-Screenpipe parity: the guarded update in `write_queue.rs` (`UpdateUiEventFrameId`).
 
 #### Scenario: Capture of another window
 - **WHEN** a click in a Mail window and a frame of a Safari window are linked by the same trigger

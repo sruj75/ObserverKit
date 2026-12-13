@@ -4,8 +4,7 @@ import Foundation
 import ObserverCore
 import os
 
-/// Asks Chrome-based browsers which of their windows are incognito, for frames and screenshots: a port of
-/// screenpipe's `incognito/macos.rs` query with its permission check.
+/// Asks Chrome-based browsers which of their windows are incognito, for frames and screenshots.
 ///
 /// - A browser is queried only when Automation permission for it is already granted
 ///   (`AEDeterminePermissionToAutomateTarget`, never prompting). A grant is remembered for the
@@ -13,7 +12,7 @@ import os
 /// - One `BrowserIncognitoCache` is shared under a lock held through the query, so concurrent
 ///   callers share one `osascript` run. Answers are reused for 2 s; a failed query backs off 30 s.
 /// - The query runs `/usr/bin/osascript -e` with the catalog's script and parses its output; a
-///   non-zero exit is a failed query. Like screenpipe, it has no timeout of its own.
+///   non-zero exit is a failed query. It has no timeout of its own.
 /// - `requestPermission` is the only place that may prompt; only the menu calls it.
 public final class BrowserPrivacyProbe: @unchecked Sendable {
     private let queryLock = NSLock()

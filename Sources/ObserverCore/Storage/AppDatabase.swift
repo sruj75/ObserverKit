@@ -13,8 +13,7 @@ public struct ActivityCounts: Sendable, Equatable {
 }
 
 /// The SQLite database: a GRDB `DatabasePool` in WAL mode with a 5 s busy timeout, so the menu and
-/// outside readers such as the `sqlite3` CLI can read while the app writes. The schema is screenpipe's `frames`,
-/// `frames_fts` and `ui_events`, without the columns we don't use.
+/// outside readers such as the `sqlite3` CLI can read while the app writes.
 public final class AppDatabase: Sendable {
     /// `~/Library/Application Support/NeuroprodObserver`.
     public static var defaultDirectory: URL {
@@ -71,10 +70,7 @@ public final class AppDatabase: Sendable {
         return migrator
     }
 
-    /// Screenpipe's `frames` (migration `20260220000000_event_driven_capture` plus `full_text`)
-    /// without video chunks, sync, redaction and element columns, its indexes on `timestamp`,
-    /// (`app_name`, `timestamp`) and (`timestamp`, `device_name`), and `frames_fts` with its
-    /// triggers from `20260415000000_frames_fts_external_content`.
+    /// `frames` and its indexes, plus the `frames_fts` full-text index that triggers keep in sync.
     private static let framesSchema = """
         CREATE TABLE frames (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -156,8 +152,6 @@ public final class AppDatabase: Sendable {
         END;
         """
 
-    /// Screenpipe's `ui_events` (migration `20250202000000` plus `element_ancestors` from
-    /// `20260702130000`) without `element_automation_id` and the sync columns, and its indexes.
     private static let uiEventsSchema = """
         CREATE TABLE ui_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

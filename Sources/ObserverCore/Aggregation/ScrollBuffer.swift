@@ -10,9 +10,9 @@ public struct ScrollTick: Sendable, Equatable {
     public let context: EventContext
     public let stamp: EventStamp
 
-    /// Attributes the tick the way screenpipe does: to the focused app when it is the scroll target
-    /// (or the target is unknown), otherwise to no app or window, so a background-window scroll is
-    /// stored unattributed rather than mislabeled.
+    /// Attributes the tick to the focused app when it is the scroll target (or the target is
+    /// unknown), otherwise to no app or window, so a background-window scroll is stored
+    /// unattributed rather than mislabeled.
     public init(
         targetPID: Int32, x: Int, y: Int, deltaX: Int, deltaY: Int,
         focusedPID: Int32?, focused: EventContext, stamp: EventStamp
@@ -27,12 +27,12 @@ public struct ScrollTick: Sendable, Equatable {
     }
 }
 
-/// Aggregates scroll ticks into gestures: a port of screenpipe's `scroll.rs`.
+/// Aggregates scroll ticks into gestures.
 ///
 /// A gesture ends after `gap` without a tick, after `maxBurst` of continuous scrolling, or when
 /// the target pid, app name, or window title changes. The event carries the start position,
-/// context and stamp, and the summed deltas clamped to the 16-bit range screenpipe stores; a
-/// gesture that scrolls down and back up is kept with 0/0.
+/// context and stamp, and the summed deltas clamped to 16 bits; a gesture that scrolls down and
+/// back up is kept with 0/0.
 ///
 /// The caller arms a timer for `deadline` and calls `flushIfDue(now:)`.
 public struct ScrollBuffer: Sendable {
@@ -61,7 +61,7 @@ public struct ScrollBuffer: Sendable {
 
     /// Adds a tick. Returns the previous gesture when this tick starts a new one.
     ///
-    /// Ticks with no movement are ignored, as screenpipe's tap does: they neither open nor extend a gesture.
+    /// Ticks with no movement are ignored: they neither open nor extend a gesture.
     public mutating func push(_ tick: ScrollTick, now: ContinuousClock.Instant) -> UIEvent? {
         guard tick.deltaX != 0 || tick.deltaY != 0 else { return nil }
 

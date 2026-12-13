@@ -3,8 +3,7 @@ import Testing
 @testable import ObserverCore
 
 @Suite struct CaptureTriggerTests {
-    /// Port of screenpipe's `test_capture_trigger_as_str`.
-    @Test func storedNamesMatchScreenpipe() {
+    @Test func storedNames() {
         let expected: [CaptureTrigger: String] = [
             .appSwitch: "app_switch",
             .windowFocus: "window_focus",
@@ -23,7 +22,6 @@ import Testing
         }
     }
 
-    /// Port of screenpipe's `hard_vs_soft_checkpoint_trigger_split`.
     @Test func hardAndSoftCheckpointSplit() {
         let hard = CaptureTrigger.allCases.filter(\.isHardCheckpoint)
         let soft = CaptureTrigger.allCases.filter(\.isSoftCheckpoint)
@@ -34,7 +32,7 @@ import Testing
         #expect(CaptureTrigger.allCases.filter(\.isCheckpoint).count == 8)
     }
 
-    // MARK: merge (ports of screenpipe's `reduce_drained_*` tests)
+    // MARK: merge
 
     private let ids = (0..<4).map { _ in UUID() }
 

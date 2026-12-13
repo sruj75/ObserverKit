@@ -2,7 +2,7 @@ import AppKit
 import ObserverCore
 import os
 
-/// The menu bar app (task 8.1): starts the pipeline at launch and shuts it down cleanly on quit.
+/// The menu bar app: starts the pipeline at launch and shuts it down cleanly on quit.
 ///
 /// - Recording starts at launch with whatever permissions are granted, unless the user paused it
 ///   before quitting (`userPaused` is persisted).

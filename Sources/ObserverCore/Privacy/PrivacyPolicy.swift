@@ -23,7 +23,7 @@ public struct PrivacyTarget: Sendable, Equatable {
     }
 }
 
-/// The capture-privacy rules, ported from screenpipe. Pure: callers pass in what the system reports.
+/// The capture-privacy rules. Pure: callers pass in what the system reports.
 ///
 /// - Focus-driven events (`app_switch`, `window_focus`, `text`, `key`, `move`, `scroll`,
 ///   `clipboard`) are blocked only by the excluded-app list (`allowsFocusEvents`).
@@ -32,7 +32,6 @@ public struct PrivacyTarget: Sendable, Equatable {
 ///
 /// See the `capture-privacy` spec.
 public struct PrivacyPolicy: Sendable {
-    /// Screenpipe's `UiCaptureConfig::default().excluded_apps`.
     public static let defaultExcludedApps = [
         "1Password", "Bitwarden", "LastPass", "Dashlane", "KeePassXC", "Keychain Access", "Credential Manager",
     ]
@@ -51,23 +50,21 @@ public struct PrivacyPolicy: Sendable {
         self.ownPID = ownPID
     }
 
-    /// Screenpipe's `should_capture_app`: false for an excluded app, or when the app name is
-    /// unknown (screenpipe's `MissingAppName`, and its default `InputFocus` is not allowed).
+    /// False for an excluded app, or when the app name is unknown.
     public func shouldCaptureApp(_ appName: String?) -> Bool {
         guard let appName, !appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return !AppNameMatch.containsAny(appName, of: excludedApps)
     }
 
-    /// Screenpipe's focus gate (`InputFocus.allowed`): whether `app_switch`, `window_focus`, `text`,
-    /// `key`, `move`, `scroll` and `clipboard` may be recorded while `focus` is focused. Private
-    /// windows are allowed.
+    /// Whether `app_switch`, `window_focus`, `text`, `key`, `move`, `scroll` and `clipboard` may be
+    /// recorded while `focus` is focused. Private windows are allowed.
     public func allowsFocusEvents(_ focus: PrivacyTarget) -> Bool {
         shouldCaptureApp(focus.appName)
     }
 
-    /// Screenpipe's `validate_click_preflight` and `validate_click_window_title`, for the clicked
-    /// app and window: not the observer, not an excluded app, a non-blank window title, and a title
-    /// without a private-browsing marker. The window identifier and browser answer are not checked.
+    /// Whether a click may be recorded: not the observer, not an excluded app, a non-blank window
+    /// title, and a title without a private-browsing marker. The window identifier and browser
+    /// answer are not checked.
     public func allowsClick(_ target: PrivacyTarget) -> Bool {
         if let ownPID, target.pid == ownPID { return false }
         guard shouldCaptureApp(target.appName),
@@ -77,9 +74,8 @@ public struct PrivacyPolicy: Sendable {
         return !Self.isPrivateBrowsingTitle(title)
     }
 
-    /// Screenpipe's tree-walk skips (`tree/macos.rs`): whether a frame may be captured while
-    /// `focus` is focused. Not for an excluded app or a private window (identifier, browser answer,
-    /// or title).
+    /// Whether a frame may be captured while `focus` is focused. Not for an excluded app or a
+    /// private window (identifier, browser answer, or title).
     public func allowsFrame(_ focus: PrivacyTarget) -> Bool {
         shouldCaptureApp(focus.appName)
             && !Self.isPrivateWindowIdentifier(focus.windowIdentifier)
@@ -87,8 +83,7 @@ public struct PrivacyPolicy: Sendable {
             && !Self.isPrivateBrowsingTitle(focus.windowTitle)
     }
 
-    /// The on-screen windows to leave out of screenshots, a port of screenpipe's
-    /// `excluded_sck_window_ids_from_cg_windows`: every window of `excludedAppPIDs` (the observer
+    /// The on-screen windows to leave out of screenshots: every window of `excludedAppPIDs` (the observer
     /// and the excluded apps), and every normal app window (layer 0) that is private, so an
     /// unfocused private window never shows in a whole-display frame. A window is private when its
     /// title has a private-browsing marker or `browserSaysPrivate` answers true; the browser is
@@ -106,20 +101,18 @@ public struct PrivacyPolicy: Sendable {
     }
 
     /// Whether a window `AXIdentifier` marks a private window: it contains "incognito" or
-    /// "private", case-insensitively (screenpipe's Arc check).
+    /// "private", case-insensitively.
     public static func isPrivateWindowIdentifier(_ identifier: String?) -> Bool {
         guard let lower = identifier?.lowercased() else { return false }
         return lower.contains("incognito") || lower.contains("private")
     }
 
-    /// Whether a window title indicates incognito / private browsing (screenpipe's `is_title_private`).
     public static func isPrivateBrowsingTitle(_ title: String?) -> Bool {
         title.map(PrivateBrowsingTitles.contains) ?? false
     }
 
-    /// Screenpipe's `is_password_field`. The role check is case-sensitive; the name check is a
-    /// case-insensitive substring match. Like screenpipe, "pin" also matches names such as
-    /// "Shipping"; that only loses data, and the spec asks for screenpipe's list.
+    /// The role check is case-sensitive; the name check is a case-insensitive substring match.
+    /// "pin" also matches names such as "Shipping"; that only loses data.
     public static func isPasswordField(role: String?, name: String?) -> Bool {
         if let role, role == "AXSecureTextField" || role == "PasswordBox" || role.contains("Password") {
             return true

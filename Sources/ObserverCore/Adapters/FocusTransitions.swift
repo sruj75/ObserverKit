@@ -1,13 +1,12 @@
-/// When a focus refresh emits `app_switch` and `window_focus`, as screenpipe's `emit_focus_state`.
+/// When a focus refresh emits `app_switch` and `window_focus`.
 ///
 /// - `app_switch` when the app name or pid changed.
 /// - `window_focus` when the app or the window title changed, and only with Accessibility (the
 ///   partial-permission rule: without it only `app_switch` is emitted).
 /// - Nothing for an app the policy refuses, or without an app name and pid.
 ///
-/// Difference from screenpipe: the last app and title are recorded for refused apps too, so
-/// returning from an excluded app emits `app_switch` as the spec requires ("each time the
-/// frontmost application changes"); screenpipe keeps the last allowed app and stays silent.
+/// The last app and title are recorded for refused apps too, so returning from an excluded app
+/// emits `app_switch`.
 public struct FocusTransitions: Sendable {
     public struct Emits: Sendable, Equatable {
         public var appSwitch: Bool

@@ -16,8 +16,6 @@ All captured data SHALL be stored only on the local machine. The system SHALL NO
 ### Requirement: Excluded apps
 Excluded apps SHALL be matched case-insensitively by substring of the app name, defaulting to: 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Keychain Access, Credential Manager. While an excluded or unnamed app is focused, the system SHALL record no events of any type and no frames. Clicks on an excluded app's windows SHALL NOT be recorded.
 
-Screenpipe parity: same list and gates as screenpipe (`excluded_apps`, `input_focus.rs`, `validate_click_preflight`).
-
 #### Scenario: Typing in a password manager
 - **WHEN** the user focuses 1Password and types a master password
 - **THEN** no `text` event and no frame is recorded for that period
@@ -37,8 +35,6 @@ Screenpipe parity: same list and gates as screenpipe (`excluded_apps`, `input_fo
 ### Requirement: Private browsing windows
 For a private browsing window the system SHALL record no `click` events and no frames. `app_switch`, `window_focus`, `text`, `key`, `move`, `scroll` and `clipboard` events SHALL be recorded as in any other window, still subject to PII redaction.
 
-Screenpipe parity: same scope as screenpipe; its focus gate (`input_focus.rs`) does not check private windows, and its click and tree-walk paths do.
-
 #### Scenario: Clicking in an incognito window
 - **WHEN** the user clicks a link in a Chrome window titled "New Tab - Google Chrome (Incognito)"
 - **THEN** no `click` event and no frame is recorded
@@ -50,7 +46,7 @@ Screenpipe parity: same scope as screenpipe; its focus gate (`input_focus.rs`) d
 ### Requirement: Private windows in screenshots
 Every screenshot SHALL leave out each on-screen app window whose window-server title has a private-browsing marker, or that a Chrome-based browser with Automation permission reports incognito, even when it is not focused.
 
-Screenpipe parity: `excluded_sck_window_ids_from_cg_windows`. Chrome's window-server title has no marker, so without Automation its unfocused incognito windows are drawn, as in screenpipe. Arc and Dia private windows are found only when focused.
+Chrome's window-server title has no marker, so without Automation its unfocused incognito windows are drawn. Arc and Dia private windows are found only when focused.
 
 #### Scenario: Incognito window left visible
 - **WHEN** Automation is granted for Chrome and the user switches from an incognito window to a normal Chrome window while the incognito window stays visible
@@ -59,16 +55,12 @@ Screenpipe parity: `excluded_sck_window_ids_from_cg_windows`. Chrome's window-se
 ### Requirement: Screenshot exclusion freshness
 The windows to leave out of a screenshot SHALL be worked out within 5 seconds for each capture. When that does not finish, a stored frame SHALL use the last answer only if it is at most 60 seconds old, and otherwise be stored without a screenshot.
 
-Screenpipe parity: `capture_exclusions.rs` (`EXCLUSION_REFRESH_TIMEOUT`, `EXCLUSION_STORAGE_MAX_STALENESS`).
-
 #### Scenario: Exclusion unknown
 - **WHEN** working out the windows to leave out has not finished for more than 60 seconds
 - **THEN** frames are stored with a null `snapshot_path`
 
 ### Requirement: Private browsing detection
-For clicks, a window SHALL be private when its title contains an indicator from screenpipe's localized list. For frames, it SHALL also be private when its `AXIdentifier` contains "incognito" or "private", or when a Chrome-based browser with Automation permission reports it incognito.
-
-Screenpipe parity: clicks check the title only (`validate_click_window_title`); frames as `tree/macos.rs`.
+For clicks, a window SHALL be private when its title contains a private-browsing marker, in English or a localized form. For frames, it SHALL also be private when its `AXIdentifier` contains "incognito" or "private", or when a Chrome-based browser with Automation permission reports it incognito.
 
 #### Scenario: Title marker
 - **WHEN** a window is titled "Neuer Tab - Google Chrome (Inkognito)"
@@ -85,8 +77,6 @@ Screenpipe parity: clicks check the title only (`validate_click_window_title`); 
 ### Requirement: Browser query
 The system SHALL ask a Chrome-based browser (Chrome, Edge, Brave, Vivaldi, Opera, Chromium) for its incognito window titles only with Automation permission. An answer SHALL be reused for 2 seconds; after a failed query the browser SHALL not be asked for 30 seconds. A window SHALL count as reported only when its title equals a reported title.
 
-Screenpipe parity: same as `NativeQueryCache` in `incognito/macos.rs`.
-
 #### Scenario: Chrome without Automation permission
 - **WHEN** Automation permission for Chrome is not granted
 - **THEN** Chrome is never sent an Apple Event and only the identifier and title checks apply
@@ -96,7 +86,7 @@ Screenpipe parity: same as `NativeQueryCache` in `incognito/macos.rs`.
 - **THEN** the identifier and title checks decide, and Chrome is not queried again for 30 seconds
 
 ### Requirement: Password field detection
-An element SHALL be treated as a password field when its role is `AXSecureTextField` or `PasswordBox` or contains "Password", or when its name, case-insensitively, contains any of: password, passwd, passwort, contraseña, mot de passe, pin, secret, credential, passphrase, master key, api key, access token (screenpipe's list).
+An element SHALL be treated as a password field when its role is `AXSecureTextField` or `PasswordBox` or contains "Password", or when its name, case-insensitively, contains any of: password, passwd, passwort, contraseña, mot de passe, pin, secret, credential, passphrase, master key, api key, access token.
 
 #### Scenario: Secure text field by role
 - **WHEN** the clicked element's role is `AXSecureTextField`
@@ -122,7 +112,7 @@ A clicked or focused password field SHALL be recorded with its role and bounds, 
 - **THEN** the password field's contents are not in `accessibility_text`
 
 ### Requirement: PII redaction
-Before storage, the system SHALL redact personal data and secrets from typed text, clipboard content, element values, and ancestor names using screenpipe's PII pattern list, replacing each match with its bracketed tag (such as `[EMAIL]`), and for a password keyword followed by a value keeping the keyword and replacing the value with `[PASSWORD]`.
+Before storage, the system SHALL redact personal data and secrets from typed text, clipboard content, element values, and ancestor names by matching PII patterns, replacing each match with its bracketed tag (such as `[EMAIL]`), and for a password keyword followed by a value keeping the keyword and replacing the value with `[PASSWORD]`.
 
 #### Scenario: Typing an email address
 - **WHEN** the user types "mail me at jane@example.com"
@@ -166,8 +156,6 @@ The system SHALL stop recording while the screen is locked, the screensaver is r
 
 ### Requirement: Observer excludes itself
 The system SHALL never record `click` events targeting its own process, and SHALL never capture its own UI into frames.
-
-Screenpipe parity: clicks as screenpipe's `OwnProcess` / `OwnElement` drops.
 
 #### Scenario: Opening the observer menu
 - **WHEN** the user clicks the observer's menu bar item

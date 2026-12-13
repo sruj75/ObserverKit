@@ -1,14 +1,13 @@
 /// Bounded searches over an Accessibility tree, generic over the node type so the caps are tested
 /// with a fake tree. `ObserverMac` runs them over live `AXUIElement`s.
 public enum AXTreeSearch {
-    /// Screenpipe's `WEB_AREA_DEPTH_CAP` and `WEB_AREA_VISIT_CAP`.
     public static let webAreaDepthCap = 12
     public static let webAreaVisitCap = 75
 
-    /// Screenpipe's `web_area_dfs`: depth-first from `root` to the first `AXWebArea`, reading its
-    /// URL. Returns `.some(url)` once a web area is reached (its URL may be nil, and the search
-    /// stops there), or nil when none was found within the caps. `visited` is checked before every
-    /// node, so a wide tree never costs more than `visitCap` reads.
+    /// Depth-first from `root` to the first `AXWebArea`, reading its URL. Returns `.some(url)` once
+    /// a web area is reached (its URL may be nil, and the search stops there), or nil when none was
+    /// found within the caps. `visited` is checked before every node, so a wide tree never costs
+    /// more than `visitCap` reads.
     public static func firstWebAreaURL<Node>(
         from root: Node,
         role: (Node) -> String?,
@@ -32,9 +31,8 @@ public enum AXTreeSearch {
         return visit(root, depth: 0)
     }
 
-    /// Screenpipe's `find_url_in_children` (depth 5): the first `AXTextField` or `AXComboBox` whose
-    /// value looks like a URL, without entering web areas (a URL typed into a page is not the
-    /// browser's address).
+    /// The first `AXTextField` or `AXComboBox`, within 5 levels, whose value looks like a URL,
+    /// without entering web areas (a URL typed into a page is not the browser's address).
     public static func addressBarURL<Node>(
         from root: Node,
         role: (Node) -> String?,
@@ -66,10 +64,10 @@ public enum AXTreeSearch {
         public var bounds: ElementBounds
     }
 
-    /// Screenpipe's `find_labeled_descendant_at` (5 levels, 96 elements): searches below an
-    /// unnamed hit-test element for the labeled control under the pointer. Only children whose
-    /// bounds contain the point (edges inclusive) are entered or matched; a match found deeper wins,
-    /// and among siblings the smallest area wins. `label` is `AXRules.label`'s rule.
+    /// Searches below an unnamed hit-test element (5 levels, 96 elements) for the labeled control
+    /// under the pointer. Only children whose bounds contain the point (edges inclusive) are
+    /// entered or matched; a match found deeper wins, and among siblings the smallest area wins.
+    /// `label` is `AXRules.label`'s rule.
     public static func labeledDescendant<Node>(
         of root: Node,
         x: Double, y: Double,

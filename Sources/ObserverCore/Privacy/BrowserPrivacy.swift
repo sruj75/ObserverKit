@@ -1,14 +1,13 @@
 import Foundation
 
-/// A macOS browser that can be asked over AppleScript which of its windows are incognito: a port of
-/// screenpipe's `MacOSBrowserAutomationTarget` catalog (`incognito/mod.rs`).
+/// A macOS browser that can be asked over AppleScript which of its windows are incognito.
 ///
 /// Arc is listed without an AppleScript name (its bridge is broken; its private windows are found
 /// by `AXIdentifier`). Dia, Safari and Firefox are not listed; the identifier and title checks
 /// cover them.
 public struct BrowserAutomationTarget: Sendable, Equatable {
     public let name: String
-    /// Lowercase app names that resolve to this browser (screenpipe's `aliases`).
+    /// Lowercase app names that resolve to this browser.
     public let aliases: [String]
     public let bundleID: String
     /// The name used in `tell application "…"`, or nil when the browser can't be queried.
@@ -24,15 +23,15 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
         BrowserAutomationTarget(name: "Chromium", aliases: ["chromium"], bundleID: "org.chromium.Chromium", appleScriptName: "Chromium"),
     ]
 
-    /// Screenpipe's `macos_automation_target_for_app`: the app name equals an alias, or starts with
-    /// one followed by a space ("Microsoft Edge Helper"), case-insensitively.
+    /// The app name equals an alias, or starts with one followed by a space ("Microsoft Edge
+    /// Helper"), case-insensitively.
     public static func target(forAppName appName: String?) -> BrowserAutomationTarget? {
         guard let appName else { return nil }
         return all.first { AppNameMatch.isNamed(appName, anyOf: $0.aliases) }
     }
 
-    /// Screenpipe's `query_incognito_titles` script, for `osascript -e`: the names of every
-    /// incognito window joined by "~~~", "none", or "not_running". Nil when the browser can't be queried.
+    /// The script for `osascript -e`: the names of every incognito window joined by "~~~", "none",
+    /// or "not_running". Nil when the browser can't be queried.
     public var script: String? {
         guard let name = appleScriptName else { return nil }
         return """
@@ -66,8 +65,8 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
         """
     }
 
-    /// Parses `script`'s trimmed output into the incognito window titles, as screenpipe does:
-    /// nil for "not_running" (a failed query), an empty set for "none".
+    /// Parses `script`'s trimmed output into the incognito window titles: nil for "not_running"
+    /// (a failed query), an empty set for "none".
     public static func parse(_ output: String) -> Set<String>? {
         switch output.trimmingCharacters(in: .whitespacesAndNewlines) {
         case "not_running": return nil
@@ -77,9 +76,8 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
     }
 }
 
-/// The incognito titles each browser last reported: a port of screenpipe's `NativeQueryCache`
-/// (`incognito/macos.rs`). Pure: the caller passes the time and the query. The adapter shares one
-/// cache and holds a lock through the query, as screenpipe does.
+/// The incognito titles each browser last reported. Pure: the caller passes the time and the
+/// query. The adapter shares one cache and holds a lock through the query.
 ///
 /// An answer is reused for 2 s; a failed query (nil) is not retried for 30 s. A window is incognito
 /// when its title is exactly one of the reported titles. A negative answer is not final: the title

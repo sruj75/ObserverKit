@@ -1,10 +1,8 @@
 import Foundation
 
-/// When to capture a frame and whether to store it: a port of the decision logic in screenpipe's
-/// `event_driven_capture.rs` (`EventDrivenCapture`, the trigger handling in `event_driven_capture_loop`,
-/// `checkpoint_gate`, `defer_checkpoint` and `dedup_applies`), without its HD, meeting and power-profile modes.
+/// When to capture a frame and whether to store it.
 ///
-/// The caller runs screenpipe's capture loop, one pass per tick:
+/// `CaptureLoop` and the capture engine drive it, one pass per tick:
 /// 1. If `TriggerQueue` is empty, sleep `pollInterval`; then `drain` it.
 /// 2. With nothing drained, ask `pollActivity(now:)` (idle, then the held soft checkpoint), then
 ///    `VisualChangeProbe.isDue` with `canCapture(now:)` for `.visualChange`.
@@ -12,19 +10,18 @@ import Foundation
 /// 4. After every capture attempt (stored, deduped, failed or discarded), call `markCaptured(now:)`.
 /// 5. Before writing a frame, ask `shouldStore`; after writing it, call `recordStored`.
 public struct CaptureScheduler: Sendable {
-    /// The capture loop's sleep when no trigger is buffered (screenpipe's `poll_interval`).
+    /// The capture loop's sleep when no trigger is buffered.
     public static let pollInterval: Duration = .milliseconds(250)
-    /// Minimum time between captures (screenpipe's `min_capture_interval_ms`).
+    /// Minimum time between captures.
     public static let minCaptureInterval: Duration = .milliseconds(200)
-    /// Floor for soft checkpoints, measured from the last capture of any kind
-    /// (screenpipe's `CHECKPOINT_MIN_INTERVAL_MS` and `can_capture_checkpoint`).
+    /// Floor for soft checkpoints, measured from the last capture of any kind.
     public static let checkpointMinInterval: Duration = .milliseconds(1500)
-    /// Time without a capture before an idle capture (screenpipe's `idle_capture_interval_ms`).
+    /// Time without a capture before an idle capture.
     public static let idleCaptureInterval: Duration = .seconds(30)
-    /// Time after the last stored frame when dedup stops applying (screenpipe's 30 s `last_db_write` floor).
+    /// Time after the last stored frame when dedup stops applying.
     public static let dedupWindow: Duration = .seconds(30)
     /// Wait before taking the screenshot when the focused app changed since the last one, so the new
-    /// app has drawn (screenpipe's macOS `CONTEXT_CAPTURE_SETTLE`).
+    /// app has drawn.
     public static let contextCaptureSettle: Duration = .milliseconds(750)
 
     public enum Decision: Sendable, Equatable {
@@ -32,8 +29,8 @@ public struct CaptureScheduler: Sendable {
         case capture(TriggerRequest)
         /// A soft checkpoint inside its floor: held, not dropped, until `until`.
         case deferred(until: ContinuousClock.Instant)
-        /// Inside the 200 ms debounce: no capture. The screen is unchanged, so screenpipe links these
-        /// tokens to the last stored frame.
+        /// Inside the 200 ms debounce: no capture. The screen is unchanged, so these tokens link to
+        /// the last stored frame.
         case debounced(tokens: [UUID])
     }
 
@@ -42,7 +39,6 @@ public struct CaptureScheduler: Sendable {
     private var lastContentHash: Int64?
     private var deferred: TriggerRequest?
 
-    /// Both clocks start now, as screenpipe's do when its capture loop starts.
     public init(now: ContinuousClock.Instant) {
         lastCaptureAt = now
         lastStoredAt = now
@@ -53,20 +49,20 @@ public struct CaptureScheduler: Sendable {
         deferred.map { _ in lastCaptureAt + Self.checkpointMinInterval }
     }
 
-    /// Whether no capture has been attempted for 30 s (screenpipe's `needs_idle_capture`).
+    /// Whether no capture has been attempted for 30 s.
     public func needsIdleCapture(now: ContinuousClock.Instant) -> Bool {
         now - lastCaptureAt >= Self.idleCaptureInterval
     }
 
-    /// The request for a tick that drained no trigger, in screenpipe's order: an idle capture if one is
-    /// due (`poll_activity`), otherwise the held soft checkpoint once its floor has passed (the
-    /// `pending_checkpoint` promotion). A held checkpoint's tokens join the idle capture in `decide`.
+    /// The request for a tick that drained no trigger: an idle capture if one is due, otherwise the
+    /// held soft checkpoint once its floor has passed. A held checkpoint's tokens join the idle
+    /// capture in `decide`.
     public mutating func pollActivity(now: ContinuousClock.Instant) -> TriggerRequest? {
         if needsIdleCapture(now: now) { return TriggerRequest(.idle) }
         return promoteDeferred(now: now)
     }
 
-    /// Whether the 200 ms debounce has passed (screenpipe's `can_capture`). Gates the visual probe.
+    /// Whether the 200 ms debounce has passed. Also gates the visual probe.
     public func canCapture(now: ContinuousClock.Instant) -> Bool {
         now - lastCaptureAt >= Self.minCaptureInterval
     }
@@ -106,8 +102,7 @@ public struct CaptureScheduler: Sendable {
         deferred.take()?.tokens ?? []
     }
 
-    /// Records a capture attempt, whatever its outcome. Restarts the debounce, checkpoint and idle clocks,
-    /// as screenpipe's `mark_captured` does on success, dedup, failure and timeout.
+    /// Records a capture attempt, whatever its outcome. Restarts the debounce, checkpoint and idle clocks.
     public mutating func markCaptured(now: ContinuousClock.Instant) {
         lastCaptureAt = now
     }
@@ -124,7 +119,7 @@ public struct CaptureScheduler: Sendable {
     }
 
     /// Records a stored frame and its `content_hash`: the Accessibility text's hash, or the OCR text's
-    /// when the window had no Accessibility text, or nil when it had neither (screenpipe's `paired_capture`).
+    /// when the window had no Accessibility text, or nil when it had neither.
     public mutating func recordStored(hash: Int64?, now: ContinuousClock.Instant) {
         lastContentHash = hash
         lastStoredAt = now

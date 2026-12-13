@@ -4,10 +4,9 @@ import ObserverCore
 /// Whether a window may be captured into a frame: `PrivacyPolicy.allowsFrame` with the browser's
 /// incognito answer filled in, the one place that combines them.
 ///
-/// Screenpipe asks the browser synchronously inside its tree walk (`tree/macos.rs`), with no
-/// timeout beyond `osascript`'s own; so does `allows` on the walk queue. The capture engine asks
-/// again just before a frame is written, through the async variant. It never runs on
-/// `AXQueue.shared`, so clicks never wait on a browser.
+/// The walk asks the browser synchronously, through `allows` on the walk queue, with no timeout
+/// beyond `osascript`'s own. The capture engine asks again just before a frame is written, through
+/// the async variant. It never runs on `AXQueue.shared`, so clicks never wait on a browser.
 public final class FrameGate: Sendable {
     private let policy: PrivacyPolicy
     private let probe: BrowserPrivacyProbe

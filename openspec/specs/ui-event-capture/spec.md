@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Turns the user's raw input, focus changes and clipboard activity into semantic UI events — what they clicked, typed, scrolled, copied, and which app and window they were in — stored as `ui_events` rows with the same meaning screenpipe gives them.
+Turns the user's raw input, focus changes and clipboard activity into semantic UI events — what they clicked, typed, scrolled, copied, and which app and window they were in — stored as `ui_events` rows.
 
 ## Requirements
 
@@ -110,8 +110,6 @@ A click's `element_ancestors` SHALL be a JSON array of the element's containers 
 ### Requirement: Unattributable clicks are dropped
 A click SHALL be dropped when it is in the top 30 points of the screen (menu bar), the app name is unknown, the element can't be resolved within 2 s, the element's process differs from the click's target, it targets the observer, or the window's title (`AXTitle`, else `AXDescription`) is missing or blank.
 
-Screenpipe parity: same drops as `validate_click_preflight` and `validate_click_window_title`.
-
 #### Scenario: Clicking the observer's own menu
 - **WHEN** the user clicks the Neuroprod Observer menu bar item
 - **THEN** no `click` row is written
@@ -177,8 +175,6 @@ When clipboard recording is enabled (the default), the system SHALL record a `cl
 ### Requirement: Clipboard focus check
 A `clipboard` event SHALL be recorded only if the focused app passes the privacy rules both before the pasteboard is read and after the read, with the same focus throughout; otherwise it SHALL be dropped.
 
-Screenpipe parity: same as screenpipe's `with_allowed_focus`.
-
 #### Scenario: Focus moves into an excluded app during the read
 - **WHEN** the user presses Cmd+C in Notes and 1Password becomes focused before the delayed pasteboard read finishes
 - **THEN** no `clipboard` row is written for that copy
@@ -195,7 +191,7 @@ A copy, cut or polled change SHALL NOT be recorded twice for the same pasteboard
 - **THEN** two `clipboard` rows with `modifiers` 118 are written
 
 ### Requirement: Modifier encoding
-Modifier keys SHALL be stored in `modifiers` as a bitmask using screenpipe's encoding: 1 shift, 2 control, 4 option, 8 command, 16 caps lock, 32 fn.
+Modifier keys SHALL be stored in `modifiers` as a bitmask: 1 shift, 2 control, 4 option, 8 command, 16 caps lock, 32 fn.
 
 #### Scenario: Cmd+Shift click
 - **WHEN** the user clicks while holding Command and Shift

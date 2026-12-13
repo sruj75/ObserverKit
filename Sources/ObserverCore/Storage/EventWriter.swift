@@ -88,9 +88,9 @@ public actor EventWriter {
         return true
     }
 
-    /// Stores a frame, with its JPEG when one is given (nil: no snapshot), and
-    /// links the events of `tokens` to it. Pending events are written first. If the row cannot be
-    /// stored, the JPEG is deleted and the error rethrown. Returns the frame's id.
+    /// Stores a frame, with its JPEG when one is given (nil: no snapshot), and links the events of
+    /// `tokens` to it. Pending events are written first. If the row cannot be stored, the JPEG is
+    /// deleted and the error rethrown. Returns the frame's id.
     public func insertFrame(_ frame: FrameRecord, jpeg: Data? = nil, tokens: [UUID] = []) throws -> Int64 {
         let rows = flushedRows(for: tokens)
         var snapshot: URL?
@@ -198,10 +198,9 @@ public actor EventWriter {
         try statement.execute(arguments: StatementArguments(values))
     }
 
-    /// Screenpipe's `UpdateUiEventFrameId`: an event already linked keeps its frame, and an event is
-    /// linked only to a frame of the same app, window title and (when the event has one) URL, so a
-    /// late capture cannot claim events from another window. Events without a window title, such as
-    /// `app_switch`, therefore stay unlinked, as in screenpipe.
+    /// An event already linked keeps its frame, and an event is linked only to a frame of the same
+    /// app, window title and (when the event has one) URL, so a late capture can't claim events from
+    /// another window. Events without a window title, such as `app_switch`, therefore stay unlinked.
     private static func link(_ rows: [Int64], to frameID: Int64, _ db: Database) throws {
         let statement = try db.cachedStatement(sql: """
             UPDATE ui_events SET frame_id = :frame WHERE id = :row AND frame_id IS NULL

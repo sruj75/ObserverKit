@@ -1,7 +1,7 @@
 import Testing
 @testable import ObserverCore
 
-/// The menu bar's icon and row states (task 8.1).
+/// The menu bar's icon and row states.
 @Suite struct MenuStatusTests {
     static let allGranted = PermissionStatus(accessibility: true, inputMonitoring: true, screenRecording: true)
 

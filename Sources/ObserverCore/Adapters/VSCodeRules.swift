@@ -1,6 +1,6 @@
 import Foundation
 
-/// Screenpipe's VS Code terminal handling for the window walk (`tree/macos.rs`).
+/// VS Code terminal handling for the window walk.
 ///
 /// VS Code and its forks draw the integrated terminal with xterm.js inside the Electron web area.
 /// Its rows sit about 37 levels below the window, past the default depth, and the window title
@@ -13,7 +13,6 @@ import Foundation
 /// The terminal's row list is an `AXList` at least 20 levels below the web area (the walk's depth
 /// restarts at 0 there); sidebar and editor lists sit 15 levels or less below it.
 public enum VSCodeRules {
-    /// Screenpipe's `VSCODE_LIKE_APPS`.
     static let apps = ["code", "cursor", "windsurf", "antigravity", "vscodium", "positron", "void", "aide", "trae"]
 
     /// The walk depth for VS Code-like apps.
@@ -25,8 +24,6 @@ public enum VSCodeRules {
     /// How far above the row list a terminal name is searched for.
     static let nameSearchSpan = 12
 
-    /// Screenpipe's `is_vscode_like`: the whole name, or the name followed by a space, so "Xcode"
-    /// doesn't match "code".
     public static func isVSCodeLike(_ appName: String) -> Bool {
         AppNameMatch.isNamed(appName, anyOf: apps)
     }
@@ -38,7 +35,7 @@ public enum VSCodeRules {
         isVSCodeLike(appName) || processName.map(isVSCodeLike) == true
     }
 
-    /// Screenpipe's `is_vscode_terminal_list_role`. `depth` counts from the web area.
+    /// `depth` counts from the web area.
     public static func isTerminalList(role: String, depth: Int, insideWebArea: Bool) -> Bool {
         insideWebArea && role == "AXList" && depth >= terminalListMinDepth
     }
@@ -48,8 +45,8 @@ public enum VSCodeRules {
         parseTerminalName(value) ?? parseBareDescription(value)
     }
 
-    /// Screenpipe's `parse_vscode_terminal_name`: "Terminal 4, zsh" → "Terminal - zsh",
-    /// "Terminal 3" → "Terminal 3", with xterm.js's accessibility hint removed.
+    /// "Terminal 4, zsh" → "Terminal - zsh", "Terminal 3" → "Terminal 3", with xterm.js's
+    /// accessibility hint removed.
     public static func parseTerminalName(_ value: String) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("Terminal ") else { return nil }
@@ -72,9 +69,8 @@ public enum VSCodeRules {
         return session.isEmpty ? "Terminal \(index)" : "Terminal - \(session)"
     }
 
-    /// Screenpipe's `parse_xterm_bare_desc`: "zsh Use ⌥F1 for terminal accessibility help" →
-    /// "Terminal - zsh". The hint must be present; it is what tells a terminal apart from any
-    /// other one-word label.
+    /// "zsh Use ⌥F1 for terminal accessibility help" → "Terminal - zsh". The hint must be present;
+    /// it is what tells a terminal apart from any other one-word label.
     public static func parseBareDescription(_ value: String) -> String? {
         let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard hintMarkers.contains(where: { raw.contains($0) }) else { return nil }
@@ -88,8 +84,7 @@ public enum VSCodeRules {
     /// xterm.js appends " Use ⌥F1 for terminal accessibility help" (or ⌘ or ^) to its labels.
     static let hintMarkers = [" Use \u{2325}", " Use \u{2318}", " Use ^"]
 
-    /// Screenpipe's `strip_xterm_ax_hint`: the markers are tried in order, and the text before
-    /// the first one found is kept, trimmed.
+    /// The markers are tried in order, and the text before the first one found is kept, trimmed.
     static func stripHint(_ value: String) -> String {
         for marker in hintMarkers {
             if let range = value.range(of: marker) {
@@ -99,14 +94,14 @@ public enum VSCodeRules {
         return value
     }
 
-    /// Screenpipe's `vscode_terminal_window_name`: the terminal's label when the focused element
-    /// is inside the integrated terminal, else nil (the window title stays).
+    /// The terminal's label when the focused element is inside the integrated terminal, else nil
+    /// (the window title stays).
     ///
-    /// Walks up from the focused element to the web area. The terminal is focused when the web
-    /// area is at least 20 levels up and either an ancestor's description or title names a
-    /// terminal (typing in its input), or the closest `AXList` ancestor is itself at least 20
-    /// levels below the web area (a selected output row). In the second case the name is searched
-    /// for in the 11 ancestors above that list, else "Terminal".
+    /// Walks up from the focused element to the web area. The terminal is focused when the web area
+    /// is at least 20 levels up and either an ancestor's description or title names a terminal
+    /// (typing in its input), or the closest `AXList` ancestor is itself at least 20 levels below
+    /// the web area (a selected output row). In the second case the name is searched for in the 11
+    /// ancestors above that list, else "Terminal".
     public static func terminalWindowName<Node>(
         focused: Node,
         role: (Node) -> String?,

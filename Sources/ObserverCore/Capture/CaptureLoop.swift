@@ -1,7 +1,7 @@
 import Foundation
 
-/// The capture loop's decisions: a port of the state screenpipe's `event_driven_capture_loop` keeps
-/// across passes, in one place, so the I/O side only runs what it is told.
+/// The capture loop's decisions and the state they keep across passes, so the I/O side only runs
+/// what it is told.
 ///
 /// It owns the trigger buffer, the `CaptureScheduler`, the `VisualChangeProbe` and the
 /// `StreamLivenessWatch`. The engine runs one pass per tick:
@@ -17,13 +17,12 @@ import Foundation
 ///    - `.link`: link the events to the already stored frame (debounced capture).
 ///    - `.none`: nothing to do this pass.
 ///
-/// `finish` restarts the debounce, checkpoint and idle clocks for every attempt (stored, deduped,
-/// discarded or failed), as screenpipe's `mark_captured` does on each of its result branches.
+/// `finish` restarts the debounce, checkpoint and idle clocks for every attempt: stored, deduped,
+/// discarded or failed.
 public struct CaptureLoop: Sendable {
-    /// Screenpipe's macOS `CAPTURE_OPERATION_TIMEOUT`: a whole capture past this is abandoned and
-    /// counts as failed.
+    /// A whole capture past this is abandoned and counts as failed.
     public static let operationTimeout: Duration = .seconds(20)
-    /// After this many consecutive failures the loop backs off (screenpipe's capture error backoff).
+    /// After this many consecutive failures the loop backs off.
     public static let backoffAfterErrors = 3
     public static let maxBackoff: Duration = .seconds(30)
 
@@ -56,8 +55,7 @@ public struct CaptureLoop: Sendable {
     }
 
     public struct Finish: Sendable, Equatable {
-        /// Events to link to an earlier stored frame (screenpipe links a capture that skipped its
-        /// DB write to `last_frame_id`).
+        /// Events of a deduped or discarded capture, to link to the last stored frame.
         public var link: Step?
         /// How long to wait before the next pass after repeated failures.
         public var backoff: Duration?
@@ -70,7 +68,7 @@ public struct CaptureLoop: Sendable {
     /// The last stored frame, for linking debounced and deduped captures.
     public private(set) var lastStoredFrameID: Int64?
     private var lastDisplay: UInt32?
-    /// The focused pid when the last screenshot was taken (screenpipe's `last_screenshot_focus_pid`).
+    /// The focused pid when the last screenshot was taken.
     private var lastScreenshotPID: Int32?
     private var consecutiveErrors = 0
 
@@ -86,8 +84,8 @@ public struct CaptureLoop: Sendable {
         queue.push(request)
     }
 
-    /// Drops buffered triggers and the held soft checkpoint (the recording gate closed, as
-    /// screenpipe drains its channel while paused). Their events stay unlinked.
+    /// Drops buffered triggers and the held soft checkpoint, because the recording gate closed.
+    /// Their events stay unlinked.
     public mutating func discardPending() {
         _ = queue.drain()
         _ = scheduler.discardDeferred()
@@ -99,7 +97,7 @@ public struct CaptureLoop: Sendable {
         if let request = queue.drain() ?? scheduler.pollActivity(now: now) {
             return decide(request, now: now)
         }
-        // Screenpipe's `should_run_visual_check`: only when this pass found no trigger at all.
+        // A visual check runs only when this pass found no trigger at all.
         if canProbe, probe.isDue(now: now, triggerPending: false, canCapture: scheduler.canCapture(now: now), lastKeyDownAt: lastKeyDownAt) {
             return .visualCheck
         }
@@ -118,9 +116,9 @@ public struct CaptureLoop: Sendable {
         scheduler.shouldStore(hash: hash, trigger: trigger, now: now)
     }
 
-    /// Screenpipe's `context_changed`: when the focused app differs from the one at the last
-    /// screenshot, the capture settles first and takes fresh pixels, as do the triggers that
-    /// `capture_needs_fresh_pixels`. Only asked when a screenshot will be taken.
+    /// When the focused app differs from the one at the last screenshot, the capture settles first
+    /// and takes fresh pixels, as do triggers that `needsFreshPixels`. Only asked when a screenshot
+    /// will be taken.
     public func screenshotPlan(trigger: CaptureTrigger, focusedPID: Int32?) -> ScreenshotPlan {
         let contextChanged = focusedPID != lastScreenshotPID
         return ScreenshotPlan(settle: contextChanged, fresh: contextChanged || trigger.needsFreshPixels)

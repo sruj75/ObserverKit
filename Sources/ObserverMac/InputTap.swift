@@ -3,25 +3,24 @@ import Foundation
 import ObserverCore
 import os
 
-/// A listen-only event tap on its own run-loop thread, as screenpipe's `InstalledTap`.
+/// A listen-only event tap on its own run-loop thread.
 ///
 /// The callback only copies fields out of the `CGEvent` into a `RawInput` and yields it into a
 /// bounded stream without waiting; it never makes AX calls. When the consumer falls behind, new
 /// input is dropped and input already accepted is kept (`.bufferingOldest`).
 ///
-/// Like screenpipe's `tap_callback`, it reads the current focus (a lock-protected snapshot, no IPC)
-/// and stamps it on the input. Keys, moves and scrolls are dropped right there when the policy
-/// refuses that focus, so typing in an excluded app is never queued, even if the consumer reads it
-/// after the user has switched away. Clicks are kept: macOS delivers a mouse-down before the
-/// focus moves, so `ClickAttributor` checks them against the app under the pointer.
+/// It reads the current focus (a lock-protected snapshot, no IPC) and stamps it on the input. Keys,
+/// moves and scrolls are dropped right there when the policy refuses that focus, so typing in an
+/// excluded app is never queued, even if the consumer reads it after the user has switched away.
+/// Clicks are kept: macOS delivers a mouse-down before the focus moves, so `ClickAttributor` checks
+/// them against the app under the pointer.
 ///
-/// Deliberate difference: the tap sits at `cgAnnotatedSessionEventTap`, not screenpipe's
-/// session location. At the session location macOS hasn't routed the event yet, so a mouse-down's
-/// target pid is the frontmost app and its receiver window (field 92) is empty. Screenpipe's pid
-/// cross-check then drops every first click into a background window, the Dock or the desktop,
-/// and its Safari receiver-window fallback never applies. The annotated location is the same
-/// session-wide stream after macOS has attached the receiving app and window, which is what
-/// screenpipe's click code assumes it reads (verified on macOS 26).
+/// The tap sits at `cgAnnotatedSessionEventTap`. At the plain session location macOS hasn't routed
+/// the event yet, so a mouse-down's target pid is the frontmost app and its receiver window (field
+/// 92) is empty: the click pid check would drop every first click into a background window, the
+/// Dock or the desktop, and the Safari receiver-window fallback would never apply. The annotated
+/// location is the same session-wide stream after macOS has attached the receiving app and window
+/// (verified on macOS 26).
 ///
 /// The tap needs Input Monitoring. One instance taps once: `start()`, then `stop()`, which ends
 /// `inputs`.
@@ -32,8 +31,7 @@ public final class InputTap: @unchecked Sendable {
     /// How much input may wait for the consumer.
     public static let bufferSize = 1024
 
-    /// Undocumented `CGEventField` 92: the WindowServer id of the window receiving the event
-    /// (screenpipe's `CG_EVENT_RECEIVER_WINDOW_ID`).
+    /// Undocumented `CGEventField` 92: the WindowServer id of the window receiving the event.
     static let receiverWindowField = CGEventField(rawValue: 92)!
 
     public let inputs: AsyncStream<RawInput>
@@ -45,9 +43,9 @@ public final class InputTap: @unchecked Sendable {
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "input-tap")
 
-    /// Mouse moved and dragged events are tapped only when `captureMouseMove` is on, as in
-    /// screenpipe's event mask. `focus` returns the current `FocusTracker` snapshot and is called
-    /// on the tap thread for every event, so it must not block.
+    /// Mouse moved and dragged events are tapped only when `captureMouseMove` is on. `focus`
+    /// returns the current `FocusTracker` snapshot and is called on the tap thread for every event,
+    /// so it must not block.
     public init(captureMouseMove: Bool, policy: PrivacyPolicy, focus: @escaping @Sendable () -> FocusSnapshot) {
         self.captureMouseMove = captureMouseMove
         let (stream, continuation) = AsyncStream.makeStream(of: RawInput.self, bufferingPolicy: .bufferingOldest(Self.bufferSize))
@@ -56,7 +54,7 @@ public final class InputTap: @unchecked Sendable {
     }
 
     /// Creates the tap and starts its thread. Returns false when the tap can't be created, which
-    /// means Input Monitoring is not granted; screenpipe trusts this over `CGPreflightListenEventAccess`.
+    /// means Input Monitoring is not granted. Trusted over `CGPreflightListenEventAccess`.
     public func start() -> Bool {
         let created = DispatchSemaphore(value: 0)
         let result = OSAllocatedUnfairLock(initialState: false)
@@ -80,8 +78,8 @@ public final class InputTap: @unchecked Sendable {
 
             CFRunLoopRun()
 
-            // Screenpipe's teardown order: disable, remove and invalidate the source, invalidate the
-            // port, then one more run-loop pass so nothing is left pending.
+            // Teardown order: disable, remove and invalidate the source, invalidate the port, then
+            // one more run-loop pass so nothing is left pending.
             CGEvent.tapEnable(tap: port, enable: false)
             CFRunLoopRemoveSource(loop, source, .defaultMode)
             CFRunLoopSourceInvalidate(source)
@@ -137,7 +135,7 @@ public final class InputTap: @unchecked Sendable {
                 keyCode: UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode)),
                 characters: String(utf16CodeUnits: buffer, count: min(length, buffer.count)))
         case .scrollWheel:
-            // Integer line deltas, cast as screenpipe does (`field_i64 as i16`).
+            // Integer line deltas, truncated to 16 bits.
             kind = .scroll(
                 deltaX: Int16(truncatingIfNeeded: event.getIntegerValueField(.scrollWheelEventDeltaAxis2)),
                 deltaY: Int16(truncatingIfNeeded: event.getIntegerValueField(.scrollWheelEventDeltaAxis1)))
@@ -177,11 +175,12 @@ private func tapCallback(
     let box = Unmanaged<TapBox>.fromOpaque(userInfo).takeUnretainedValue()
     switch type {
     case .tapDisabledByTimeout:
-        // The system disables a slow tap; screenpipe re-enables it.
+        // The system disables a slow tap; re-enable it.
         InputTap.logger.warning("event tap disabled by timeout; re-enabling")
         if let port = box.port { CGEvent.tapEnable(tap: port, enable: true) }
     case .tapDisabledByUserInput:
-        // Screenpipe only logs this one (e.g. Secure Keyboard Entry).
+        // Only logged, not re-enabled: Secure Input (password prompts, Secure Keyboard Entry)
+        // disabled the tap, and those keystrokes must not be recorded.
         InputTap.logger.notice("event tap disabled by user input")
     default:
         let focus = box.focus()

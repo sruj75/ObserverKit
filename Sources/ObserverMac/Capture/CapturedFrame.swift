@@ -39,8 +39,7 @@ public struct CapturedFrame: @unchecked Sendable {
     }
 }
 
-/// Encodes the stored screenshot, as screenpipe's `snapshot_writer`: scaled to at most 1920 px
-/// wide (bilinear), JPEG quality 0.8.
+/// Encodes the stored screenshot: scaled to at most 1920 px wide (bilinear), JPEG quality 0.8.
 public enum JPEGEncoder {
     public static let quality = 0.8
 

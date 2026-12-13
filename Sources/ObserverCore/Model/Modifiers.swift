@@ -1,6 +1,6 @@
 /// Modifier keys held during an event, stored in `ui_events.modifiers`.
 ///
-/// Uses screenpipe's bit encoding: 1 shift, 2 control, 4 option, 8 command, 16 caps lock, 32 fn.
+/// Bits: 1 shift, 2 control, 4 option, 8 command, 16 caps lock, 32 fn.
 public struct Modifiers: OptionSet, Sendable, Hashable {
     public let rawValue: UInt8
 

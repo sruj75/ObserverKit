@@ -1,6 +1,6 @@
 import Foundation
 
-/// Why a frame was captured: `frames.capture_trigger`, named as screenpipe's `CaptureTrigger::as_str`.
+/// Why a frame was captured, stored in `frames.capture_trigger`.
 public enum CaptureTrigger: String, Sendable, CaseIterable {
     case appSwitch = "app_switch"
     case windowFocus = "window_focus"
@@ -14,8 +14,7 @@ public enum CaptureTrigger: String, Sendable, CaseIterable {
     case idle
     case manual
 
-    /// Context-defining checkpoints that bypass both the 200 ms debounce and content dedup
-    /// (screenpipe's `is_hard_checkpoint_trigger`).
+    /// Context-defining checkpoints: they bypass both the 200 ms debounce and content dedup.
     public var isHardCheckpoint: Bool {
         switch self {
         case .appSwitch, .windowFocus, .scrollStop, .idle, .manual: true
@@ -23,8 +22,8 @@ public enum CaptureTrigger: String, Sendable, CaseIterable {
         }
     }
 
-    /// Checkpoints fired from a raw keystroke/paste stream: they bypass the 200 ms debounce but are
-    /// held to their own 1.5 s floor and stay dedup-eligible (screenpipe's `is_soft_checkpoint_trigger`).
+    /// Checkpoints fired from a keystroke or paste stream: they bypass the 200 ms debounce but are
+    /// held to their own 1.5 s floor and stay dedup-eligible.
     public var isSoftCheckpoint: Bool {
         switch self {
         case .typingPause, .keyPress, .clipboard: true
@@ -32,12 +31,11 @@ public enum CaptureTrigger: String, Sendable, CaseIterable {
         }
     }
 
-    /// Hard or soft checkpoint (screenpipe's `is_workflow_checkpoint_trigger`).
     public var isCheckpoint: Bool { isHardCheckpoint || isSoftCheckpoint }
 }
 
-/// A capture request: the trigger plus the tokens of the `UIEvent`s that caused it
-/// (screenpipe's `CaptureTriggerMsg` with its correlation ids). Internal triggers carry no tokens.
+/// A capture request: the trigger plus the tokens of the `UIEvent`s that caused it.
+/// Internal triggers carry no tokens.
 public struct TriggerRequest: Sendable, Equatable {
     public var trigger: CaptureTrigger
     public var tokens: [UUID]
@@ -47,10 +45,9 @@ public struct TriggerRequest: Sendable, Equatable {
         self.tokens = tokens
     }
 
-    /// Reduces a burst of requests drained together to one, as screenpipe's `reduce_drained_triggers`:
-    /// the latest checkpoint wins (otherwise the latest trigger), so a trailing click cannot swallow
-    /// a clipboard or focus checkpoint, and every token is kept in arrival order.
-    /// Returns nil for an empty batch.
+    /// Reduces requests drained together to one: the latest checkpoint wins (otherwise the latest
+    /// trigger), so a trailing click can't swallow a clipboard or focus checkpoint. Every token is
+    /// kept, in arrival order. Nil for an empty batch.
     public static func merge(_ batch: some Sequence<TriggerRequest>) -> TriggerRequest? {
         var trigger: CaptureTrigger?
         var tokens: [UUID] = []

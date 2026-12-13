@@ -110,8 +110,8 @@ import Testing
         #expect(buffer.flush()?.kind == .text("ab"))
     }
 
-    @Test func backspaceRemovesOneScalarLikeScreenpipe() {
-        // Screenpipe pops one Rust `char` (Unicode scalar), not a grapheme cluster.
+    @Test func backspaceRemovesOneScalar() {
+        // One Unicode scalar, not a grapheme cluster.
         var buffer = TextBuffer()
         type([.text("e"), .text("\u{301}"), .backspace], into: &buffer, context: context(), startMs: 0)
         let event = buffer.flush()

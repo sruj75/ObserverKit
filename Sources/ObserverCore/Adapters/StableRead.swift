@@ -1,7 +1,5 @@
-/// Reads the pasteboard so its content is labeled with the right change: a port of screenpipe's
-/// `stable_snapshot` (`clipboard_delivery.rs`).
+/// Reads the pasteboard so its content is labeled with the right change.
 public enum StableRead {
-    /// Screenpipe's retry count.
     public static let maxAttempts = 3
 
     /// Reads the change count, the content, and the change count again, up to `maxAttempts` times,

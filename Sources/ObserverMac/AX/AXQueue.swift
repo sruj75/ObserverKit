@@ -3,13 +3,12 @@ import os
 
 /// A serial queue for Accessibility queries.
 ///
-/// `shared` is the equivalent of screenpipe's `AX_QUERY_LOCK`, which serializes click attribution
-/// and the focused-element read (concurrent queries there corrupted AppKit's accessibility caches).
-/// Clicks wait their turn with `run`. The focused-element read uses `tryRun`, which skips instead
-/// of queueing when a click is running or waiting, as screenpipe's `try_lock` there does.
+/// `shared` serializes click attribution and the focused-element read, because concurrent queries
+/// can corrupt AppKit's accessibility caches. Clicks wait their turn with `run`. The focused-element
+/// read uses `tryRun`, which skips instead of queueing when a click is running or waiting.
 ///
-/// `walk` runs window walks one at a time. Screenpipe's tree walker runs on its own thread and
-/// never takes `AX_QUERY_LOCK`, so a 250 ms walk can't age a click past its 2 s limit.
+/// `walk` runs window walks one at a time, apart from `shared`, so a 250 ms walk can't age a click
+/// past its 2 s limit.
 final class AXQueue: Sendable {
     static let shared = AXQueue(label: "com.neuroprod.observer.ax")
     static let walk = AXQueue(label: "com.neuroprod.observer.ax-walk")

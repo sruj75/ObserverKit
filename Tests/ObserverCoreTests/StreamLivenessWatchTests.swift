@@ -1,7 +1,6 @@
 import Testing
 @testable import ObserverCore
 
-/// Ports of screenpipe's `liveness_*` tests in `event_driven_capture.rs`.
 @Suite struct StreamLivenessWatchTests {
     let t0 = ContinuousClock.now
 

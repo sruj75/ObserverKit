@@ -3,8 +3,7 @@ import Foundation
 import ObserverCore
 import os
 
-/// Turns on the full Accessibility tree of the focused app, as screenpipe's walker does
-/// (`tree/macos.rs`, enhanced AX mode).
+/// Turns on the full Accessibility tree of the focused app.
 ///
 /// Chromium and Electron build their DOM tree only when asked. Each pid is asked once
 /// (`EnhancedAccessibilityCache`); if either flag already reads true, nothing is written. While a
@@ -15,7 +14,6 @@ import os
 enum EnhancedAccessibility {
     private static let cache = OSAllocatedUnfairLock(initialState: EnhancedAccessibilityCache())
 
-    /// Screenpipe's one-time settle after enabling the mode.
     static let settle: TimeInterval = 0.15
 
     /// Call on the walk queue before walking `app`'s window.
@@ -36,12 +34,12 @@ enum EnhancedAccessibility {
         if changed { Thread.sleep(forTimeInterval: settle) }
     }
 
-    /// Screenpipe's shutdown cleanup: leave the app's `AXManualAccessibility` off.
+    /// Shutdown cleanup: leave the app's `AXManualAccessibility` off.
     static func disableManual(pid: pid_t) {
         AXElement.application(pid).set(AXAttribute.manualAccessibility, false)
     }
 
-    /// Screenpipe's `focused_element_editability`: nil when nothing focused can be read.
+    /// Nil when nothing focused can be read.
     private static func focusIsEditable(app: AXElement) -> Bool? {
         guard let focused = app.element(kAXFocusedUIElementAttribute)
             ?? AXElement.systemWide(timeout: app.timeout).element(kAXFocusedUIElementAttribute)

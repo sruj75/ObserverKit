@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where a frame's `full_text` came from: `frames.text_source`, named as in screenpipe.
+/// Where a frame's `full_text` came from: `frames.text_source`.
 public enum TextSource: String, Sendable, CaseIterable {
     case accessibility
     case ocr
@@ -11,7 +11,7 @@ public enum TextSource: String, Sendable, CaseIterable {
 /// One `frames` row before it is stored. `id` and `snapshot_path` are assigned by `EventWriter`.
 public struct FrameRecord: Sendable, Equatable {
     public var timestamp: Date
-    /// The captured display; stored as `device_name` `monitor_<id>`, screenpipe's format.
+    /// The captured display; stored as `device_name` `monitor_<id>`.
     public var displayID: UInt32
     public var appName: String?
     public var windowName: String?

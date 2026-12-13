@@ -1,5 +1,5 @@
-/// Records each pasteboard change at most once: a port of screenpipe's `ClipboardDelivery` watermark,
-/// shared by the Cmd+C/X/V path and the 750 ms poll.
+/// Records each pasteboard change at most once. A change-count watermark shared by the Cmd+C/X/V
+/// path and the 750 ms poll.
 ///
 /// It starts at the pasteboard's change count when recording starts, so content copied before
 /// launch is never recorded. Whichever path sees a change second carries a change count that is
@@ -7,7 +7,7 @@
 /// admitted, since pasting twice is two actions.
 ///
 /// Call `admit` only for an event that passed the privacy check, so the watermark advances only on
-/// delivery, as in screenpipe.
+/// delivery.
 public struct ClipboardGate: Sendable {
     private var lastAdmitted: Int?
 

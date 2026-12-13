@@ -43,8 +43,7 @@ import Testing
         #expect("hello".truncatedUTF8(maxBytes: 2) == "...")
     }
 
-    /// screenpipe `test_truncate`.
-    @Test func truncateMatchesScreenpipe() {
+    @Test func truncateKeepsShortTextAndMarksLongText() {
         #expect("hello".truncatedUTF8(maxBytes: 10) == "hello")
         #expect("hello world".truncatedUTF8(maxBytes: 8) == "hello...")
     }
@@ -80,7 +79,6 @@ import Testing
         #expect(try JSONDecoder().decode(ElementBounds.self, from: Data(json.utf8)) == bounds)
     }
 
-    /// Deliberate difference: screenpipe writes `{"x":null,...}`; we store no bounds.
     @Test func nonFiniteBoundsAreNotStored() {
         #expect(boundsColumn(ElementBounds(x: .nan, y: .infinity, width: 1, height: 1)) == nil)
     }
@@ -96,8 +94,8 @@ import Testing
         #expect(focused.value?.utf8.count == 1_000)
     }
 
-    /// Screenpipe truncates first, then redacts (`macos.rs` click value path); name and
-    /// description are not redacted, ancestor names are.
+    /// The value is truncated first, then redacted; name and description are not redacted,
+    /// ancestor names are.
     @Test func redactsValueAfterTruncationAndAncestorNames() {
         var seen: [String] = []
         let element = ElementContext(
@@ -111,7 +109,6 @@ import Testing
         #expect(element.ancestors == [AncestorHop(role: "AXWindow", name: "[R]")])
     }
 
-    /// screenpipe `ancestors_to_json_is_root_first_and_skips_empty_names`.
     @Test func ancestorsAreRootFirstAndSkipEmptyNames() {
         let element = ElementContext(role: "AXButton", ancestors: [
             AncestorHop(role: "AXGroup"),
@@ -125,14 +122,12 @@ import Testing
         ])
     }
 
-    /// screenpipe `ancestors_to_json_drops_middle_on_overflow_keeping_root_and_leaf`, at the click
-    /// path's 12-hop limit.
+    /// Above the 12-hop limit the middle is dropped, keeping the root and the leaf.
     @Test func ancestorsKeepSixAndSixOnOverflow() {
         let element = ElementContext(role: "AXButton", ancestors: (0..<20).map { AncestorHop(role: "L\($0)") })
         #expect(element.ancestors.map(\.role) == ["L19", "L18", "L17", "L16", "L15", "L14", "L5", "L4", "L3", "L2", "L1", "L0"])
     }
 
-    /// screenpipe `ancestors_to_json_caps_names_and_handles_empty_chain`.
     @Test func ancestorsCapNamesAndHandleEmptyChain() {
         #expect(ElementContext(role: "AXButton").ancestors.isEmpty)
         let element = ElementContext(role: "AXButton", ancestors: [AncestorHop(role: "AXWindow", name: String(repeating: "x", count: 300))])
@@ -150,7 +145,7 @@ import Testing
 }
 
 @Suite struct UIEventColumnsTests {
-    @Test func eventTypeStringsMatchScreenpipe() {
+    @Test func eventTypeStoredNames() {
         #expect(EventType.allCases.map(\.rawValue)
             == ["click", "move", "scroll", "key", "text", "app_switch", "window_focus", "clipboard"])
     }

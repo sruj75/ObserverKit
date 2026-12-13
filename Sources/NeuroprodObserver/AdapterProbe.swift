@@ -2,7 +2,7 @@ import AppKit
 import ObserverCore
 import ObserverMac
 
-/// Manual checks for single macOS adapters (tasks.md §6): `NeuroprodObserver --probe <mode>`.
+/// Manual checks for single macOS adapters: `NeuroprodObserver --probe <mode>`.
 /// Each mode starts one adapter and logs what it sees. Capture and clipboard are exercised by the
 /// pipeline itself (run without arguments), so they have no probe of their own.
 @MainActor

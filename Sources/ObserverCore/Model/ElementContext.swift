@@ -29,12 +29,11 @@ public struct AncestorHop: Sendable, Equatable, Codable {
 
 /// The Accessibility element an event refers to: the clicked element, or the focused one for `window_focus`.
 public struct ElementContext: Sendable, Equatable {
-    /// Byte limits screenpipe applies when it reads an element.
+    /// UTF-8 byte limits.
     public static let maxNameBytes = 200
     public static let maxDescriptionBytes = 200
     public static let maxClickValueBytes = 500
     public static let maxFocusedValueBytes = 1000
-    /// Ancestor chain limits from screenpipe's `ancestors_to_json` and its click path.
     public static let maxAncestorHops = 12
     public static let maxAncestorNameLength = 80
 
@@ -43,20 +42,16 @@ public struct ElementContext: Sendable, Equatable {
     public let value: String?
     public let description: String?
     public let bounds: ElementBounds?
-    /// The element's containers as stored in `element_ancestors`: root first, at most
-    /// `maxAncestorHops`, names redacted, trimmed and capped (see `init`).
+    /// The element's containers as stored in `element_ancestors` (see `init`).
     public let ancestors: [AncestorHop]
 
-    /// Applies screenpipe's processing order: name, description and value are truncated by UTF-8
-    /// bytes, then `redact` (PII removal, `PIIRedactor.redact` by default) runs on the truncated
-    /// value and on each ancestor name.
-    /// Use `maxValueBytes: maxFocusedValueBytes` for the focused element of `app_switch` and
-    /// `window_focus` events.
+    /// Name, description and value are truncated by UTF-8 bytes, then `redact` runs on the
+    /// truncated value and on each ancestor name. Use `maxValueBytes: maxFocusedValueBytes` for the
+    /// focused element of `app_switch` and `window_focus` events.
     ///
-    /// `ancestors` is the chain as collected walking `AXParent` upward, nearest container first.
-    /// It is stored the way screenpipe's `ancestors_to_json` writes it: root first; above
-    /// `maxAncestorHops`, the middle is dropped, keeping half nearest the root and the rest nearest
-    /// the element; each name is redacted, trimmed, limited to 80 characters, and dropped when empty.
+    /// `ancestors` arrives nearest container first (walking `AXParent` upward) and is stored root
+    /// first. Above `maxAncestorHops` the middle is dropped, keeping half nearest the root and the
+    /// rest nearest the element. Each name is trimmed, capped at 80 characters and dropped when empty.
     public init(
         role: String,
         name: String? = nil,

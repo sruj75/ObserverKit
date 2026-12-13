@@ -1,7 +1,6 @@
 import Testing
 @testable import ObserverCore
 
-/// Ports of screenpipe's `a11y_content_is_thin` tests in `paired_capture.rs`.
 @Suite struct TextQualityTests {
     private func node(_ role: String, _ text: String) -> TextNode { TextNode(role: role, text: text) }
 
@@ -48,7 +47,7 @@ import Testing
     }
 
     @Test func lengthsAreUTF8Bytes() {
-        // 34 characters, 102 bytes: not thin, as screenpipe counts `str::len`.
+        // 34 characters, 102 bytes: not thin, because lengths are UTF-8 bytes.
         let nodes = [node("AXStaticText", String(repeating: "日", count: 34))]
         #expect(!TextQuality.isThin(nodes: nodes, windowTitle: nil, browserURL: nil))
         #expect(TextQuality.isThin(nodes: [node("AXStaticText", String(repeating: "日", count: 33))], windowTitle: nil, browserURL: nil))

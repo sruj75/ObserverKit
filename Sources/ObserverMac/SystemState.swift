@@ -15,20 +15,19 @@ public enum SystemEvent: Sendable, Equatable {
 
 /// Permissions, screen lock, screensaver, sleep, and display changes.
 ///
-/// Lock tracking is screenpipe's `sleep_monitor`:
+/// Lock tracking:
 /// - `com.apple.screenIsLocked` / `screenIsUnlocked` distributed notifications.
 /// - A 5 s `CGSessionCopyCurrentDictionary` poll as a safety net for missed notifications.
 /// - `willSleep` counts as suspended.
-/// - On wake, the lock is checked at once and again 5 s later, because the unlock notification
-///   can be lost across sleep.
+/// - On wake, the lock is checked at once and again 5 s later, because the unlock notification can
+///   be lost across sleep.
 ///
-/// The screensaver notifications are our addition: the capture-privacy spec stops recording
-/// while it runs, even when it doesn't lock. Unlock, wake and display reconfiguration (completion
-/// only, `CGDisplayRegisterReconfigurationCallback`) each emit `streamInvalidated`.
+/// The screensaver also stops recording while it runs, even when it doesn't lock. Unlock, wake and
+/// display reconfiguration (completion only, `CGDisplayRegisterReconfigurationCallback`) each emit
+/// `streamInvalidated`.
 ///
-/// Permission changes follow screenpipe's `permission_monitor` (`PermissionReporter`): nothing is
-/// reported for 10 s after unlock, wake or a display change, and a loss within 5 s of the
-/// previous loss is not reported again.
+/// Permission changes go through `PermissionReporter`: nothing is reported for 10 s after unlock,
+/// wake or a display change, and a loss within 5 s of the previous loss is not reported again.
 @MainActor
 public final class SystemState {
     public let events: AsyncStream<SystemEvent>
@@ -49,9 +48,8 @@ public final class SystemState {
     private var tasks: [Task<Void, Never>] = []
     private var displayCallbackRegistered = false
 
-    /// Screenpipe's CGSession safety-net poll interval.
+    /// Safety-net poll for missed lock notifications.
     public static let lockPollInterval: Duration = .seconds(5)
-    /// How often permissions are re-checked (design §9).
     public static let permissionPollInterval: Duration = .seconds(3)
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "system-state")
 
@@ -104,17 +102,16 @@ public final class SystemState {
 
     // MARK: Permissions
 
-    /// Records whether the event tap was created, which screenpipe trusts over
-    /// `CGPreflightListenEventAccess` (it never creates a probe tap, which can inject ghost keys).
+    /// Records whether the event tap was created, which is trusted over
+    /// `CGPreflightListenEventAccess`. No probe tap is created to check: one can inject ghost keys.
     public func reportInputTap(created: Bool) {
         inputTapCreated = created
         refreshPermissions()
     }
 
-    /// Records whether the last ScreenCaptureKit enumeration found displays, as screenpipe's
-    /// `report_screen_enumeration`: none while preflight says granted means the grant isn't
-    /// effective, so Screen Recording is reported lost (subject to the grace and loss cooldown)
-    /// until an enumeration finds displays again.
+    /// Records whether the last ScreenCaptureKit enumeration found displays: none while preflight
+    /// says granted means the grant isn't effective, so Screen Recording is reported lost (subject
+    /// to the grace and loss cooldown) until an enumeration finds displays again.
     public func reportScreenEnumeration(displaysFound: Bool) {
         guard screenEnumerationEmpty == displaysFound else { return }
         screenEnumerationEmpty = !displaysFound
@@ -133,7 +130,7 @@ public final class SystemState {
         continuation.yield(.permissionsChanged(next))
     }
 
-    /// Screenpipe's `notify_wake`, armed by unlock, wake and display changes.
+    /// Armed by unlock, wake and display changes.
     private func startPermissionGrace() {
         reporter.startGrace(now: .now)
     }
@@ -210,7 +207,7 @@ public final class SystemState {
         }
     }
 
-    /// Screenpipe's `check_screen_locked_cgsession`: catches every lock method.
+    /// The session dictionary's lock flag, which catches every lock method.
     nonisolated static func sessionIsLocked() -> Bool {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
         return (session["CGSSessionScreenIsLocked"] as? Bool) ?? false

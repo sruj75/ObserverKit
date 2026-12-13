@@ -1,6 +1,6 @@
 # Neuroprod Observer
 
-A macOS menu bar app that records what you do on your Mac into a local SQLite database: UI events (app switches, window focus, clicks, typing bursts, scrolls, clipboard) and frames (the focused window's text, plus a screenshot and OCR when needed). It follows the capture engine of [screenpipe](https://github.com/mediar-ai/screenpipe) and uses its `frames` and `ui_events` schema.
+A macOS menu bar app that records what you do on your Mac into a local SQLite database: UI events (app switches, window focus, clicks, typing bursts, scrolls, clipboard) and frames (the focused window's text, plus a screenshot and OCR when needed).
 
 Everything stays on your Mac. Nothing is sent over the network.
 
@@ -51,7 +51,7 @@ Automation is off until you choose **Private-window check for Chrome-based brows
 - **Record Typed Text:** turns `text` rows on or off.
 - **Open Data Folder** and **Quit**. Quit writes the open typing burst and removes the event tap before it exits.
 
-Other settings are changed with `defaults write` and take effect at the next launch (screenpipe's defaults shown):
+Other settings are changed with `defaults write` and take effect at the next launch (defaults shown):
 
 ```sh
 defaults write com.neuroprod.observer captureKeystrokes -bool false       # key rows for shortcuts
@@ -114,8 +114,8 @@ sqlite3 "$DB" "SELECT e.timestamp, e.event_type, e.app_name, f.capture_trigger, 
 - **Local only.** Nothing leaves your Mac. There is no retention limit yet: use Open Data Folder to see the size, and delete the folder to remove everything.
 - **Pause, lock and sleep.** Nothing is recorded while paused, while the screen is locked, while the screensaver runs, or while the Mac sleeps.
 - **Excluded apps** (by default 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Keychain Access, Credential Manager, matched case-insensitively by part of the app name): no events of any kind and no frames while one is focused, no clicks on their windows, and their windows are left out of screenshots even when visible but unfocused.
-- **Private browsing windows:** no clicks and no frames. A window is private when its title has a private-browsing marker in any of screenpipe's languages, when its `AXIdentifier` contains "incognito" or "private" (frames), or when a Chrome-based browser you allowed reports it incognito (frames). Private windows found by title or by the browser's answer are also left out of screenshots while they are visible but unfocused. As in screenpipe, focus, typing, scroll and clipboard events in those windows are still recorded, with redaction.
+- **Private browsing windows:** no clicks and no frames. A window is private when its title has a private-browsing marker in English or one of many other languages, when its `AXIdentifier` contains "incognito" or "private" (frames), or when a Chrome-based browser you allowed reports it incognito (frames). Private windows found by title or by the browser's answer are also left out of screenshots while they are visible but unfocused. Focus, typing, scroll and clipboard events in those windows are still recorded, with redaction.
 - **Password fields:** a clicked or focused password field is stored as role and bounds with `element_name` "[password field]" and no value. Password contents never appear in frame text. macOS Secure Input (password prompts, Terminal's Secure Keyboard Entry) keeps keystrokes from the app entirely.
-- **Redaction:** typed text, clipboard text, element values and ancestor names pass through screenpipe's PII patterns before storage. Emails become `[EMAIL]`, and cards, phone numbers, SSNs, IP addresses, JWTs, private keys, connection strings, credentials in URLs and known API tokens become their tags. After a password keyword, the value becomes `[PASSWORD]`.
-- **Typed text and clipboard** are on by default, as in screenpipe. Turn typed text off from the menu, and clipboard recording or clipboard content off with `defaults write`.
+- **Redaction:** typed text, clipboard text, element values and ancestor names pass through PII patterns before storage. Emails become `[EMAIL]`, and cards, phone numbers, SSNs, IP addresses, JWTs, private keys, connection strings, credentials in URLs and known API tokens become their tags. After a password keyword, the value becomes `[PASSWORD]`.
+- **Typed text and clipboard** are on by default. Turn typed text off from the menu, and clipboard recording or clipboard content off with `defaults write`.
 - **The app itself:** clicks on its own menu are never recorded, and its UI is never in screenshots.
