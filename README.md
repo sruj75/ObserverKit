@@ -1,65 +1,91 @@
-# Neuroprod Observer
+# ObserverKit
 
-A macOS menu bar app that records what you do on your Mac into a local SQLite database: UI events (app switches, window focus, clicks, typing bursts, scrolls, clipboard) and frames (the focused window's text, plus a screenshot and OCR when needed).
+A Swift library for macOS that records what the user does on their Mac into a local SQLite database: UI events (app switches, window focus, clicks, typing bursts, scrolls, clipboard) and frames (the focused window's text, plus a screenshot and OCR when needed). A host app links it, drives it through one small class, `Observer`, and reads the data with plain SQL.
 
-Everything stays on your Mac. Nothing is sent over the network.
+Everything stays on the Mac. Nothing is sent over the network.
 
 Requires macOS 14 or later and Swift 6 (Xcode 16 or later).
 
-## Build
+## Quick start
 
-```sh
-./scripts/build-app.sh
-open "build/Neuroprod Observer.app"
+Add the package and depend on the `ObserverKit` product. Then:
+
+```swift
+let observer = try Observer()
+observer.start()
+await observer.shutdown()  // when the host app quits
 ```
 
-The script builds a release binary, assembles `build/Neuroprod Observer.app`, and signs it with hardened runtime. It signs with `$SIGN_IDENTITY` if set, else with the first "Developer ID Application" or "Apple Development" identity in your keychain, else ad-hoc. It prints which one it used. macOS ties permission grants to the signature: with a real identity they survive rebuilds, and with ad-hoc signing you grant them again after every build.
+`Observer()` opens or creates the database in `Observer.dataDirectory` and throws only when that fails. Missing permissions don't make it fail: the observer records whatever its permissions allow and picks up a grant within 3 s, without a restart.
 
-The app has no Dock icon and no window. Look for its icon in the menu bar.
+## The door
 
-For development:
+`Observer` runs on the main actor. Nothing else in the package is visible to the host app.
+
+| Member | What it does |
+|---|---|
+| `Observer.dataDirectory` | `~/Library/Application Support/NeuroprodObserver`, the folder holding `db.sqlite` and the screenshots. Readable before any observer exists. |
+| `init(dataDirectory:defaults:)` | Both default to the standard locations. Pass a temporary folder and a `UserDefaults(suiteName:)` to keep tests and development builds away from real data. |
+| `start()` | Starts recording, unless the user paused before the last quit. A second call does nothing. |
+| `shutdown()` | Removes the event tap and Accessibility observers, writes the open typing burst and scroll gesture, and flushes the database. Call it before the host app quits; calls after the first return at once. |
+| `status` | `isPaused`, `options`, and a `PermissionState` for each `Permission`: `granted`, `notGranted`, `needsRelaunch` (Screen Recording only) or `unavailable` (the browser check only). |
+| `onStatusChange` | Called on the main actor with the new status, only when it changed: after a pause or option change, and within 3 s of a permission being granted or revoked in System Settings. |
+| `setPaused(_:)` | Stops or resumes recording at once. Unwritten typing is discarded. Persisted. |
+| `setRecordingOptions(_:)` | Sets all five options at once. Applies to activity after the call, without a restart. Persisted. |
+| `requestPermission(_:)` | Returns at once and does nothing for a granted permission. See below. |
+
+### Recording options
+
+| `RecordingOptions` | Default | Without it |
+|---|---|---|
+| `typedText` | on | No `text` rows. Typing still triggers a frame when it pauses. |
+| `keystrokes` | off | No `key` rows for keys that type no text (shortcuts, arrows, Return). |
+| `mouseMoves` | off | No `move` rows. |
+| `clipboard` | on | No `clipboard` rows. A copy made while it is off is never recorded later. |
+| `clipboardContent` | on | `clipboard` rows have no text, and the pasteboard string is never read. |
+
+### Permissions
+
+macOS grants these to the host app, not to the library.
+
+| `Permission` | Used for | Without it | `requestPermission` |
+|---|---|---|---|
+| `accessibility` | app and window focus, click targets, window text | Nothing is recorded: no events and no frames. | The macOS prompt the first time, then the System Settings pane. |
+| `inputMonitoring` | clicks, typing, keys, scrolls, mouse moves | Only focus and clipboard events. macOS also lets an Accessibility-trusted app listen to input, so it reads granted once the event tap can be created. | The same. |
+| `screenRecording` | screenshots and OCR | Frames are stored with window text only, without a screenshot. `needsRelaunch` means macOS granted it but it takes effect only after the host app relaunches. | The same. |
+| `browserCheck` | asking Chrome-based browsers which of their windows are incognito | Private windows are still found by their title and `AXIdentifier`. `unavailable` while no Chrome-based browser is running. | Asks macOS for Automation permission for each running Chrome-based browser that hasn't granted it. A browser denied earlier shows no prompt, so the Automation pane opens. The observer never asks for Automation at any other time. |
+
+### What the host app must include
+
+- `NSAppleEventsUsageDescription` in its `Info.plist`, shown in the browser check's prompt.
+- The `com.apple.security.automation.apple-events` entitlement when it is signed with the hardened runtime.
+- No App Sandbox: the observer reads other apps through Accessibility.
+- A stable bundle ID and signing team. macOS ties every grant to them, so with ad-hoc signing the user grants everything again after each build.
+- A call to `shutdown()` when it quits, for example from `applicationShouldTerminate`, so the open typing burst is written and no input hooks remain.
+
+### Settings
+
+Pause and the recording options are stored in the host app's `UserDefaults` (or the `defaults` passed to `init`). The excluded-app list is read from the key `excludedApps` when the observer is created, and replaces the built-in list:
+
+```sh
+defaults write <host bundle id> excludedApps -array 1Password Bitwarden LastPass Dashlane KeePassXC "Keychain Access" "Credential Manager"
+```
+
+## Development
 
 ```sh
 swift build
-swift test                                    # ObserverCore tests; needs no permissions
-swift run NeuroprodObserver                   # the menu bar app, without a bundle
-swift run NeuroprodObserver --probe focus     # one adapter: system|input|focus|click|text|browser
+swift test                             # ObserverCoreTests and the ObserverKitTests interface tests; no permissions needed
+swift run observer-probe observer      # the whole observer, headless
+swift run observer-probe focus         # one adapter: system|input|focus|click|text|browser
 ```
 
-Without a bundle, macOS asks permissions for the terminal app that runs it, and settings are stored under the `NeuroprodObserver` defaults domain instead of `com.neuroprod.observer`.
+`observer-probe` is a developer-only executable:
 
-## Permissions
+- `observer` runs the whole observer through its public door until Ctrl+C, recording to `Observer.dataDirectory`. It prints the status line on every change and reads commands from stdin: `status`, `pause`, `resume`, `<option> on|off` (`typedText`, `keystrokes`, `mouseMoves`, `clipboard`, `clipboardContent`) and `request <permission>`. Ctrl+C, SIGTERM and closing the terminal shut it down cleanly.
+- `system`, `input`, `focus`, `click`, `text` and `browser` each run one macOS adapter and log what it sees.
 
-The menu lists each permission. Choose a row that isn't granted to see macOS's prompt, or the System Settings pane if you were already asked. The menu picks up a new grant within a few seconds, and recording starts without a restart.
-
-| Permission | Used for | Without it |
-|---|---|---|
-| Accessibility | app and window focus, click targets, window text | Nothing is recorded. Recording starts within 3 s of the grant. |
-| Input Monitoring | clicks, typing, keys, scrolls, mouse moves | macOS also lets an app with Accessibility listen to input, so the row shows granted once Accessibility is. Without either, nothing is recorded. |
-| Screen Recording | screenshots and OCR | Frames are stored with window text only: `snapshot_path` is null. |
-| Automation (optional) | asking Chrome-based browsers which windows are incognito | Private windows are still found by title and `AXIdentifier`. |
-
-If a Screen Recording grant doesn't take effect until restart, its row reads "Relaunch to Apply".
-
-Automation is off until you choose **Private-window check for Chrome-based browsers — Allow…** with the browser running. This is the only place the app asks for it.
-
-## Menu
-
-- The icon shows recording, paused, or a permission missing.
-- **Today:** frames and UI events stored since local midnight.
-- **Pause Recording / Resume Recording:** stops recording at once and discards unwritten typing. The paused state persists across restarts.
-- **Record Typed Text:** turns `text` rows on or off.
-- **Open Data Folder** and **Quit**. Quit writes the open typing burst and removes the event tap before it exits.
-
-Other settings are changed with `defaults write` and take effect at the next launch (defaults shown):
-
-```sh
-defaults write com.neuroprod.observer captureKeystrokes -bool false       # key rows for shortcuts
-defaults write com.neuroprod.observer captureMouseMove -bool false        # move rows
-defaults write com.neuroprod.observer captureClipboard -bool true         # clipboard rows
-defaults write com.neuroprod.observer captureClipboardContent -bool true  # clipboard text_content
-defaults write com.neuroprod.observer excludedApps -array 1Password Bitwarden LastPass Dashlane KeePassXC "Keychain Access" "Credential Manager"
-```
+Run from a terminal, macOS asks permissions for the terminal app, and settings go to the probe's own defaults domain.
 
 ## Data
 
@@ -69,7 +95,7 @@ defaults write com.neuroprod.observer excludedApps -array 1Password Bitwarden La
   snapshots/YYYY-MM-DD/<epoch_ms>_m<display>.jpg   a JPEG per frame with a screenshot, by UTC day
 ```
 
-The database can be read with `sqlite3` while the app records. Timestamps are UTC text such as `2026-12-05T10:00:00.123Z`, so string comparison sorts by time.
+The database can be read with `sqlite3` while the observer records. Timestamps are UTC text such as `2026-12-05T10:00:00.123Z`, so string comparison sorts by time.
 
 ### Schema
 
@@ -111,11 +137,11 @@ sqlite3 "$DB" "SELECT e.timestamp, e.event_type, e.app_name, f.capture_trigger, 
 
 ## Privacy
 
-- **Local only.** Nothing leaves your Mac. There is no retention limit yet: use Open Data Folder to see the size, and delete the folder to remove everything.
+- **Local only.** Nothing leaves your Mac. There is no retention limit yet: the folder is `Observer.dataDirectory`; delete it to remove everything.
 - **Pause, lock and sleep.** Nothing is recorded while paused, while the screen is locked, while the screensaver runs, or while the Mac sleeps.
 - **Excluded apps** (by default 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Keychain Access, Credential Manager, matched case-insensitively by part of the app name): no events of any kind and no frames while one is focused, no clicks on their windows, and their windows are left out of screenshots even when visible but unfocused.
 - **Private browsing windows:** no clicks and no frames. A window is private when its title has a private-browsing marker in English or one of many other languages, when its `AXIdentifier` contains "incognito" or "private" (frames), or when a Chrome-based browser you allowed reports it incognito (frames). Private windows found by title or by the browser's answer are also left out of screenshots while they are visible but unfocused. Focus, typing, scroll and clipboard events in those windows are still recorded, with redaction.
 - **Password fields:** a clicked or focused password field is stored as role and bounds with `element_name` "[password field]" and no value. Password contents never appear in frame text. macOS Secure Input (password prompts, Terminal's Secure Keyboard Entry) keeps keystrokes from the app entirely.
 - **Redaction:** typed text, clipboard text, element values and ancestor names pass through PII patterns before storage. Emails become `[EMAIL]`, and cards, phone numbers, SSNs, IP addresses, JWTs, private keys, connection strings, credentials in URLs and known API tokens become their tags. After a password keyword, the value becomes `[PASSWORD]`.
-- **Typed text and clipboard** are on by default. Turn typed text off from the menu, and clipboard recording or clipboard content off with `defaults write`.
-- **The app itself:** clicks on its own menu are never recorded, and its UI is never in screenshots.
+- **Typed text and clipboard** are on by default. The host app turns them off with `setRecordingOptions(_:)`.
+- **The host app:** clicks on it are never recorded, no frame is stored while it is focused, and its windows are left out of screenshots. Its focus, typing, scroll and clipboard events are still recorded, so time spent in it shows up.
