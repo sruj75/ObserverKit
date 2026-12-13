@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ObserverCore
 
@@ -229,5 +230,33 @@ import Testing
 
     @Test func privateTitleBlocks() {
         #expect(!policy.allowsFrame(PrivacyTarget(appName: "Firefox", windowTitle: "Mozilla Firefox (Private Browsing)")))
+    }
+}
+
+/// The host app that links ObserverKit is never captured into frames, and never recorded as a
+/// click target, but time spent in it is still visible through its focus and input events.
+@Suite struct HostAppTests {
+    private let policy = PrivacyPolicy(ownPID: 4242)
+    private let host = PrivacyTarget(appName: "Host", pid: 4242, windowTitle: "Onboarding")
+
+    @Test func noFrameWhileTheHostIsFocused() {
+        #expect(!policy.allowsFrame(host))
+    }
+
+    @Test func otherProcessesStillGetFrames() {
+        #expect(policy.allowsFrame(PrivacyTarget(appName: "Host", pid: 10, windowTitle: "Onboarding")))
+    }
+
+    @Test func hostFocusEventsAreStillRecorded() {
+        #expect(policy.allowsFocusEvents(host))
+    }
+
+    @Test func clicksOnTheHostAreDropped() {
+        #expect(!policy.allowsClick(host))
+    }
+
+    @Test func thisProcessIsTheDefaultHost() {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        #expect(!PrivacyPolicy().allowsFrame(PrivacyTarget(appName: "Host", pid: pid, windowTitle: "Onboarding")))
     }
 }
