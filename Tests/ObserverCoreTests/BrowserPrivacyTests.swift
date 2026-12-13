@@ -46,6 +46,17 @@ import Testing
     }
 }
 
+@Suite struct BrowserCheckStateTests {
+    @Test func fromRunningBrowsers() {
+        let chrome = BrowserAutomationTarget.all.first { $0.bundleID == "com.google.Chrome" }!
+        let brave = BrowserAutomationTarget.all.first { $0.bundleID == "com.brave.Browser" }!
+        #expect(BrowserCheckState(browsers: []) == .noBrowserRunning)
+        #expect(BrowserCheckState(browsers: [(chrome, true)]) == .allowed)
+        #expect(BrowserCheckState(browsers: [(chrome, true), (brave, false)])
+            == .needsPermission(bundleIDs: ["com.brave.Browser"]))
+    }
+}
+
 @Suite struct BrowserScriptParserTests {
     @Test func notRunningIsAFailure() {
         #expect(BrowserAutomationTarget.parse("not_running\n") == nil)

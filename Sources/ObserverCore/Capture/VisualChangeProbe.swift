@@ -4,25 +4,25 @@
 /// 6 s, the stream's latest frame (or a one-off screenshot when the stream has none) is compared
 /// with the reference, and a difference above 0.05 is a visual change. Every capture's frame also
 /// becomes the reference (`seed`).
-public struct VisualChangeProbe: Sendable {
-    public static let checkInterval: Duration = .seconds(3)
+package struct VisualChangeProbe: Sendable {
+    package static let checkInterval: Duration = .seconds(3)
     /// No key-down for this long before a check.
-    public static let keyboardQuietWindow: Duration = checkInterval * 2
+    package static let keyboardQuietWindow: Duration = checkInterval * 2
     /// The difference must exceed it.
-    public static let threshold = 0.05
+    package static let threshold = 0.05
     /// How long getting the probe's frame may take before the check is skipped.
-    public static let probeTimeout: Duration = .seconds(10)
+    package static let probeTimeout: Duration = .seconds(10)
 
     private var comparer = FrameComparer()
     private var lastCheckAt: ContinuousClock.Instant
 
     /// The first check is due one interval after `now`.
-    public init(now: ContinuousClock.Instant) {
+    package init(now: ContinuousClock.Instant) {
         lastCheckAt = now
     }
 
     /// Whether to run a check now. `lastKeyDownAt` is nil when no key has gone down yet.
-    public func isDue(
+    package func isDue(
         now: ContinuousClock.Instant, triggerPending: Bool, canCapture: Bool,
         lastKeyDownAt: ContinuousClock.Instant?
     ) -> Bool {
@@ -33,19 +33,19 @@ public struct VisualChangeProbe: Sendable {
 
     /// Runs a check against the probe's frame and returns whether the screen changed. Pass nil when
     /// getting the frame failed or took longer than `probeTimeout`; the check still counts.
-    public mutating func check(_ frame: BGRAFrame?, now: ContinuousClock.Instant) -> Bool {
+    package mutating func check(_ frame: BGRAFrame?, now: ContinuousClock.Instant) -> Bool {
         lastCheckAt = now
         guard let frame else { return false }
         return comparer.compare(frame) > Self.threshold
     }
 
     /// Makes a captured frame the reference, so the probe doesn't fire for what was just captured.
-    public mutating func seed(_ frame: BGRAFrame) {
+    package mutating func seed(_ frame: BGRAFrame) {
         _ = comparer.compare(frame)
     }
 
     /// Forgets the reference, e.g. when the captured display changes.
-    public mutating func reset() {
+    package mutating func reset() {
         comparer.reset()
     }
 }

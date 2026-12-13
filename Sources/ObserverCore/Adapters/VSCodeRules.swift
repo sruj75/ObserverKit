@@ -12,42 +12,42 @@ import Foundation
 ///
 /// The terminal's row list is an `AXList` at least 20 levels below the web area (the walk's depth
 /// restarts at 0 there); sidebar and editor lists sit 15 levels or less below it.
-public enum VSCodeRules {
+package enum VSCodeRules {
     static let apps = ["code", "cursor", "windsurf", "antigravity", "vscodium", "positron", "void", "aide", "trae"]
 
     /// The walk depth for VS Code-like apps.
-    public static let maxDepth = 40
+    package static let maxDepth = 40
     /// How deep below the web area an `AXList` must be to be the terminal's rows.
-    public static let terminalListMinDepth = 20
+    package static let terminalListMinDepth = 20
     /// How many ancestors of the focused element are read to find the terminal.
     static let maxAncestors = 60
     /// How far above the row list a terminal name is searched for.
     static let nameSearchSpan = 12
 
-    public static func isVSCodeLike(_ appName: String) -> Bool {
+    package static func isVSCodeLike(_ appName: String) -> Bool {
         AppNameMatch.isNamed(appName, anyOf: apps)
     }
 
     /// `isVSCodeLike` for the display name or the process name. The process name is the fallback
     /// for this family only: a display name can be rebranded (Cursor's reads "Grok Build"), and
     /// this family changes how the window is walked.
-    public static func isVSCodeLike(appName: String, processName: String?) -> Bool {
+    package static func isVSCodeLike(appName: String, processName: String?) -> Bool {
         isVSCodeLike(appName) || processName.map(isVSCodeLike) == true
     }
 
     /// `depth` counts from the web area.
-    public static func isTerminalList(role: String, depth: Int, insideWebArea: Bool) -> Bool {
+    package static func isTerminalList(role: String, depth: Int, insideWebArea: Bool) -> Bool {
         insideWebArea && role == "AXList" && depth >= terminalListMinDepth
     }
 
     /// A terminal label from an attribute string: `parseTerminalName`, else `parseBareDescription`.
-    public static func terminalName(_ value: String) -> String? {
+    package static func terminalName(_ value: String) -> String? {
         parseTerminalName(value) ?? parseBareDescription(value)
     }
 
     /// "Terminal 4, zsh" → "Terminal - zsh", "Terminal 3" → "Terminal 3", with xterm.js's
     /// accessibility hint removed.
-    public static func parseTerminalName(_ value: String) -> String? {
+    package static func parseTerminalName(_ value: String) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("Terminal ") else { return nil }
         let rest = trimmed.dropFirst("Terminal ".count)
@@ -71,7 +71,7 @@ public enum VSCodeRules {
 
     /// "zsh Use ⌥F1 for terminal accessibility help" → "Terminal - zsh". The hint must be present;
     /// it is what tells a terminal apart from any other one-word label.
-    public static func parseBareDescription(_ value: String) -> String? {
+    package static func parseBareDescription(_ value: String) -> String? {
         let raw = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard hintMarkers.contains(where: { raw.contains($0) }) else { return nil }
         let stripped = stripHint(raw)
@@ -102,7 +102,7 @@ public enum VSCodeRules {
     /// (typing in its input), or the closest `AXList` ancestor is itself at least 20 levels below
     /// the web area (a selected output row). In the second case the name is searched for in the 11
     /// ancestors above that list, else "Terminal".
-    public static func terminalWindowName<Node>(
+    package static func terminalWindowName<Node>(
         focused: Node,
         role: (Node) -> String?,
         parent: (Node) -> Node?,

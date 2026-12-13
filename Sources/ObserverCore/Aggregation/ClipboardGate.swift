@@ -8,16 +8,16 @@
 ///
 /// Call `admit` only for an event that passed the privacy check, so the watermark advances only on
 /// delivery.
-public struct ClipboardGate: Sendable {
+package struct ClipboardGate: Sendable {
     private var lastAdmitted: Int?
 
     /// `initialChangeCount` is `NSPasteboard.general.changeCount` at recording start, or nil if unknown.
-    public init(initialChangeCount: Int?) {
+    package init(initialChangeCount: Int?) {
         lastAdmitted = initialChangeCount
     }
 
     /// Admits the change and advances the watermark, or returns false for an already-seen change.
-    public mutating func admit(changeCount: Int?) -> Bool {
+    package mutating func admit(changeCount: Int?) -> Bool {
         guard let changeCount else { return true }
         if let lastAdmitted, changeCount <= lastAdmitted { return false }
         lastAdmitted = changeCount

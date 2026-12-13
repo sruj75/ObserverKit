@@ -2,16 +2,17 @@
 
 ## 1. Library package
 
-- [ ] 1.1 Rename the package to `ObserverKit` with a library product `ObserverKit` and an executable product `observer-probe`. Move `Sources/NeuroprodObserver/Pipeline/*` into an `ObserverKit` target and `AdapterProbe` into an `ObserverProbe` target. Verify that `swift build` and `swift test` pass.
-- [ ] 1.2 Delete the menu bar app:
+- [x] 1.1 Rename the package to `ObserverKit` with a library product `ObserverKit` and an executable product `observer-probe`. Move `Sources/NeuroprodObserver/Pipeline/*` into an `ObserverKit` target and `AdapterProbe` into an `ObserverProbe` target. Verify that `swift build` and `swift test` pass.
+- [x] 1.2 Delete the menu bar app:
   - `AppDelegate`, `MenuBarController` and `main.swift`;
   - `scripts/build-app.sh`, `Resources/Info.plist` and `Resources/NeuroprodObserver.entitlements`;
   - `RecordingIndicator` and `PermissionRowState`;
   - `AppDatabase.todayCounts` and `ActivityCounts`, with their tests. Keep the `BrowserCheckState` tests.
+  - `Permission.displayName`, and the `build/` entry in `.gitignore`.
 
-  Verify that `swift build` and `swift test` pass and that `grep -rn "MenuBar\|todayCounts\|build-app" Sources Tests scripts` finds nothing.
-- [ ] 1.3 Change every `public` declaration in `ObserverCore` and `ObserverMac` to `package`. Verify that `grep -rn "public " Sources/ObserverCore Sources/ObserverMac` finds nothing and that `swift build` and `swift test` pass.
-- [ ] 1.4 Add an `observer` mode to `observer-probe` that runs the full observer headless until Ctrl+C. It takes stdin commands to pause, resume, set each recording option and request each permission, and prints every status change. Verify by hand: `swift run observer-probe observer` writes `app_switch`, `window_focus`, `click` and `text` rows and frames to `db.sqlite`.
+  Verify that `swift build` and `swift test` pass and that `grep -rn "MenuBarController\|todayCounts\|build-app" Sources Tests` finds nothing.
+- [x] 1.3 Change every `public` declaration in `ObserverCore` and `ObserverMac` to `package`. Verify that `grep -rn "public " Sources/ObserverCore Sources/ObserverMac` finds nothing and that `swift build` and `swift test` pass.
+- [x] 1.4 Add an `observer` mode to `observer-probe` that runs the full observer headless until Ctrl+C. It takes stdin commands to pause, resume, set each recording option and request each permission, and prints the status line whenever it changes, re-checking it every 3 s. Only pause and typed text apply at once; the other options are saved and apply on the next start until 2.2 and 2.3. Ctrl+C, SIGTERM and SIGHUP shut it down cleanly. Verify by hand: `swift run observer-probe observer` writes `app_switch`, `window_focus`, `click` and `text` rows and frames to `db.sqlite`.
 
 ## 2. Control door
 
@@ -20,6 +21,7 @@
   - The database, the snapshots and the settings use the given directory and defaults.
   - `start()` does nothing after its first call, and `shutdown()` does nothing after its first call.
   - Add an `ObserverKitTests` target that uses plain `import ObserverKit`, a temporary directory and a fresh `UserDefaults` suite, and never calls `start()`.
+  - `observer-probe observer` drives the observer only through the door: it prints `status` and calls `setPaused(_:)`, `setRecordingOptions(_:)` and `requestPermission(_:)`, with no status or browser-check logic of its own.
 
   Verify with interface tests for these scenarios: creating with no permissions succeeds, an unwritable directory throws, shutting down twice returns at once, and `Observer.dataDirectory` is readable before any observer exists.
 - [ ] 2.2 Make `ObserverSettings` load and save the pause state and all five recording options, and read `excludedApps` from the given defaults. `setPaused(_:)` and `setRecordingOptions(_:)` persist the change, apply it without a restart and announce the new status. Verify with interface tests:

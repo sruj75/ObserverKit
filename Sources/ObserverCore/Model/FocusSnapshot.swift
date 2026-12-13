@@ -3,19 +3,19 @@
 /// `FocusTracker` publishes one on every focus notification. The event tap stamps the latest one on
 /// each input, so text, keys, moves and scrolls are attributed to the focus at the moment they
 /// happened, not when the consumer reads them.
-public struct FocusSnapshot: Sendable, Equatable {
+package struct FocusSnapshot: Sendable, Equatable {
     /// Advances on every publish, even when nothing changed. A clipboard read is kept only if the
     /// generation is the same before and after it.
-    public var generation: UInt64
-    public var pid: Int32?
-    public var appName: String?
-    public var windowTitle: String?
+    package var generation: UInt64
+    package var pid: Int32?
+    package var appName: String?
+    package var windowTitle: String?
     /// The focused window's `AXIdentifier` (private-window tag for frames).
-    public var windowIdentifier: String?
+    package var windowIdentifier: String?
 
-    public static let none = FocusSnapshot(generation: 0)
+    package static let none = FocusSnapshot(generation: 0)
 
-    public init(generation: UInt64, pid: Int32? = nil, appName: String? = nil,
+    package init(generation: UInt64, pid: Int32? = nil, appName: String? = nil,
                 windowTitle: String? = nil, windowIdentifier: String? = nil) {
         self.generation = generation
         self.pid = pid
@@ -24,7 +24,7 @@ public struct FocusSnapshot: Sendable, Equatable {
         self.windowIdentifier = windowIdentifier
     }
 
-    public var privacyTarget: PrivacyTarget {
+    package var privacyTarget: PrivacyTarget {
         PrivacyTarget(appName: appName, pid: pid, windowTitle: windowTitle, windowIdentifier: windowIdentifier)
     }
 }

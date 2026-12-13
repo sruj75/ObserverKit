@@ -7,28 +7,28 @@
 ///
 /// The last app and title are recorded for refused apps too, so returning from an excluded app
 /// emits `app_switch`.
-public struct FocusTransitions: Sendable {
-    public struct Emits: Sendable, Equatable {
-        public var appSwitch: Bool
-        public var windowFocus: Bool
+package struct FocusTransitions: Sendable {
+    package struct Emits: Sendable, Equatable {
+        package var appSwitch: Bool
+        package var windowFocus: Bool
 
-        public init(appSwitch: Bool, windowFocus: Bool) {
+        package init(appSwitch: Bool, windowFocus: Bool) {
             self.appSwitch = appSwitch
             self.windowFocus = windowFocus
         }
 
-        public static let none = Emits(appSwitch: false, windowFocus: false)
+        package static let none = Emits(appSwitch: false, windowFocus: false)
     }
 
     private var lastApp: String?
     private var lastPID: Int32?
     private var lastTitle: String?
 
-    public init() {}
+    package init() {}
 
     /// Records the focus and returns what to emit. `allowed` is the policy's answer for the app;
     /// `trusted` is whether Accessibility is granted.
-    public mutating func update(appName: String?, pid: Int32?, title: String?, allowed: Bool, trusted: Bool) -> Emits {
+    package mutating func update(appName: String?, pid: Int32?, title: String?, allowed: Bool, trusted: Bool) -> Emits {
         let appChanged = appName != lastApp || pid != lastPID
         let titleChanged = title != lastTitle
         lastApp = appName

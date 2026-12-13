@@ -11,9 +11,9 @@ import Darwin
 ///
 /// The two agree for most apps (Safari, Mail, Notes, Google Chrome); `EventWriter`'s frame-link
 /// guard compares them.
-public enum AppIdentity {
+package enum AppIdentity {
     /// The app's display name, or nil when the pid has no running app or no name.
-    public static func name(pid: pid_t) -> String? {
+    package static func name(pid: pid_t) -> String? {
         guard pid > 0, let name = NSRunningApplication(processIdentifier: pid)?.localizedName,
               !name.isEmpty
         else { return nil }
@@ -22,7 +22,7 @@ public enum AppIdentity {
 
     /// The process name from `proc_name` ("Cursor", "Keychain Access"), trimmed; nil when the
     /// pid is gone or has none.
-    public static func processName(pid: pid_t) -> String? {
+    package static func processName(pid: pid_t) -> String? {
         guard pid > 0 else { return nil }
         var buffer = [CChar](repeating: 0, count: 1024)
         let written = proc_name(pid, &buffer, UInt32(buffer.count))
@@ -33,7 +33,7 @@ public enum AppIdentity {
     }
 
     /// The recorder's name for the focused app: the process name, else "pid-<pid>".
-    public static func recorderName(pid: pid_t) -> String {
+    package static func recorderName(pid: pid_t) -> String {
         processName(pid: pid) ?? "pid-\(pid)"
     }
 }

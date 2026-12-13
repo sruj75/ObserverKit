@@ -1,5 +1,5 @@
 /// What a key-down contributes to a typing burst.
-public enum TypedKey: Sendable, Equatable {
+package enum TypedKey: Sendable, Equatable {
     case text(String)
     /// Removes the last buffered character.
     case backspace
@@ -10,7 +10,7 @@ public enum TypedKey: Sendable, Equatable {
 /// Characters come from the event's unicode string, so the keyboard layout is already applied.
 /// Keypad Enter reports U+0003 and so is not text. A key-down this filter rejects (a Cmd/Ctrl
 /// chord, or a key with no text) is recorded as a `key` event when key recording is on.
-public enum TextInputFilter {
+package enum TextInputFilter {
     static let backspaceKeyCode: UInt16 = 51
     static let returnKeyCode: UInt16 = 36
     static let tabKeyCode: UInt16 = 48
@@ -19,7 +19,7 @@ public enum TextInputFilter {
     static let functionKeyRange: ClosedRange<UInt32> = 0xF700...0xF8FF
 
     /// Returns nil for keys that are not text: Cmd/Ctrl chords, control characters, and function keys.
-    public static func typedKey(keyCode: UInt16, characters: String, modifiers: Modifiers) -> TypedKey? {
+    package static func typedKey(keyCode: UInt16, characters: String, modifiers: Modifiers) -> TypedKey? {
         if modifiers.isChord { return nil }
         if keyCode == backspaceKeyCode || characters == "\u{7F}" || characters == "\u{08}" {
             return .backspace
@@ -45,7 +45,7 @@ public enum TextInputFilter {
 }
 
 /// A clipboard operation, stored as its ASCII code in `ui_events.modifiers`.
-public enum ClipboardOperation: Character, Sendable, CaseIterable {
+package enum ClipboardOperation: Character, Sendable, CaseIterable {
     case copy = "c"
     case cut = "x"
     case paste = "v"
@@ -57,7 +57,7 @@ public enum ClipboardOperation: Character, Sendable, CaseIterable {
     static let pasteKeyCode: UInt16 = 9
 
     /// The operation for a Cmd (without Ctrl) + C, X or V key-down, or nil for any other key.
-    public init?(shortcutKeyCode keyCode: UInt16, modifiers: Modifiers) {
+    package init?(shortcutKeyCode keyCode: UInt16, modifiers: Modifiers) {
         guard modifiers.contains(.command), !modifiers.contains(.control) else { return nil }
         switch keyCode {
         case Self.copyKeyCode: self = .copy
@@ -69,14 +69,14 @@ public enum ClipboardOperation: Character, Sendable, CaseIterable {
 
     /// How long to wait before reading the pasteboard: the app updates it shortly after a copy or
     /// cut; for a paste it already holds the content.
-    public var readDelay: Duration {
+    package var readDelay: Duration {
         switch self {
         case .copy, .cut: .milliseconds(50)
         case .paste, .polled: .zero
         }
     }
 
-    public var asciiCode: UInt8 {
+    package var asciiCode: UInt8 {
         rawValue.asciiValue!
     }
 }

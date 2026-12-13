@@ -14,13 +14,13 @@ import Vision
 /// - Gutter digit runs are stripped (`OCRText.stripGutterNoise`).
 ///
 /// One recognition runs at a time, on a utility queue.
-public final class TextRecognizer: Sendable {
+package final class TextRecognizer: Sendable {
     private let queue = DispatchQueue(label: "com.neuroprod.observer.ocr", qos: .utility)
 
-    public init() {}
+    package init() {}
 
     /// The text in `frame` within `window` (global points); nil when recognition failed.
-    public func recognize(_ frame: CapturedFrame, window: ScreenRect?) async -> String? {
+    package func recognize(_ frame: CapturedFrame, window: ScreenRect?) async -> String? {
         await queue.perform { Self.recognizeNow(frame, window: window) }
     }
 

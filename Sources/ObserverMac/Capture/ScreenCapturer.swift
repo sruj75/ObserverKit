@@ -4,7 +4,7 @@ import ObserverCore
 import os
 @preconcurrency import ScreenCaptureKit
 
-public enum ScreenCaptureError: Error, Sendable {
+package enum ScreenCaptureError: Error, Sendable {
     /// ScreenCaptureKit listed no displays at all, after its retries. With Screen Recording
     /// preflight granted, this means the grant isn't effective yet.
     case noDisplays
@@ -42,12 +42,12 @@ public enum ScreenCaptureError: Error, Sendable {
 /// window-server title has no marker, so without Automation its unfocused incognito windows are
 /// drawn; Arc and Dia private windows are found only by `AXIdentifier`, when focused (`FrameGate`,
 /// which decides whether the focused window is stored).
-public actor ScreenCapturer {
-    public static let framesPerSecond: Int32 = 2
+package actor ScreenCapturer {
+    package static let framesPerSecond: Int32 = 2
     /// How long `latestFrame` waits for a new stream's first frame.
-    public static let firstFrameWait: Duration = .seconds(3)
-    public static let screenshotTimeout: Duration = .seconds(8)
-    public static let startTimeout: Duration = .seconds(10)
+    package static let firstFrameWait: Duration = .seconds(3)
+    package static let screenshotTimeout: Duration = .seconds(8)
+    package static let startTimeout: Duration = .seconds(10)
     /// Retries when ScreenCaptureKit lists no displays but CoreGraphics does (after wake).
     static let contentRetryDelays: [Duration] = [.milliseconds(200), .milliseconds(500), .seconds(1), .seconds(2), .seconds(3)]
 
@@ -86,19 +86,19 @@ public actor ScreenCapturer {
     /// The windows of the observer itself (`policy.ownPID`) and of every running app the policy
     /// excludes, and every private window (by title, or by `probe` when Automation is granted), are
     /// left out of every stream and screenshot.
-    public init(policy: PrivacyPolicy, probe: BrowserPrivacyProbe) {
+    package init(policy: PrivacyPolicy, probe: BrowserPrivacyProbe) {
         self.policy = policy
         self.probe = probe
     }
 
     /// Whether Screen Recording preflight says granted (`CGPreflightScreenCaptureAccess`).
-    public nonisolated static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
+    package nonisolated static var hasPermission: Bool { CGPreflightScreenCaptureAccess() }
 
     // MARK: Display choice
 
     /// The display to capture: the one containing the focused window's center, else the one under
     /// the cursor.
-    public nonisolated static func display(for windowFrame: ScreenRect?) -> CGDirectDisplayID? {
+    package nonisolated static func display(for windowFrame: ScreenRect?) -> CGDirectDisplayID? {
         let displays = activeDisplays()
         if let display = DisplayGeometry.display(owning: windowFrame, displays: displays) {
             return display
@@ -122,7 +122,7 @@ public actor ScreenCapturer {
     /// The stream's latest frame of `display`, or a one-off screenshot when the stream can't give one.
     /// `preview` is for the visual check, whose frame is never stored: it may use excluded windows
     /// of any age, or none, when working them out stalls.
-    public func latestFrame(display: CGDirectDisplayID, preview: Bool = false) async throws -> CapturedFrame {
+    package func latestFrame(display: CGDirectDisplayID, preview: Bool = false) async throws -> CapturedFrame {
         // Read before any await: a release while this call waits must also stop its stream.
         let started = generation
         let prepared = try await prepare(display: display, forStorage: !preview)
@@ -148,21 +148,21 @@ public actor ScreenCapturer {
     }
 
     /// A one-off screenshot of `display` with the stream's filter.
-    public func freshFrame(display: CGDirectDisplayID) async throws -> CapturedFrame {
+    package func freshFrame(display: CGDirectDisplayID) async throws -> CapturedFrame {
         try await screenshot(try await prepare(display: display, forStorage: true))
     }
 
     /// Callbacks the current stream has delivered; nil when there is no stream.
-    public nonisolated var deliverySequence: UInt64? {
+    package nonisolated var deliverySequence: UInt64? {
         currentOutput.withLock { $0?.sequence }
     }
 
     /// The display the stream or cached filter is for.
-    public var currentDisplay: CGDirectDisplayID? { prepared?.target.display }
+    package var currentDisplay: CGDirectDisplayID? { prepared?.target.display }
 
     /// Stops the stream (pause, lock, focus left its display). The next capture recreates it.
     /// The stop isn't awaited: `stopCapture` can hang after wake or a display change.
-    public func release() {
+    package func release() {
         generation &+= 1
         dropStream()
     }
@@ -178,7 +178,7 @@ public actor ScreenCapturer {
 
     /// Stops the stream and forgets the filter, so the next capture re-reads the displays and
     /// apps (unlock, wake, display reconfiguration, a frozen stream).
-    public func invalidate() {
+    package func invalidate() {
         release()
         prepared = nil
     }

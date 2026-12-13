@@ -7,17 +7,17 @@ import ObserverCore
 /// The walk asks the browser synchronously, through `allows` on the walk queue, with no timeout
 /// beyond `osascript`'s own. The capture engine asks again just before a frame is written, through
 /// the async variant. It never runs on `AXQueue.shared`, so clicks never wait on a browser.
-public final class FrameGate: Sendable {
+package final class FrameGate: Sendable {
     private let policy: PrivacyPolicy
     private let probe: BrowserPrivacyProbe
 
-    public init(policy: PrivacyPolicy, probe: BrowserPrivacyProbe) {
+    package init(policy: PrivacyPolicy, probe: BrowserPrivacyProbe) {
         self.policy = policy
         self.probe = probe
     }
 
     /// Blocks while the browser answers; for the walk gate on the walk queue.
-    public func allowsBlocking(_ target: PrivacyTarget) -> Bool {
+    package func allowsBlocking(_ target: PrivacyTarget) -> Bool {
         // Cheap checks first: no browser query for a window already refused.
         guard policy.allowsFrame(target) else { return false }
         var asked = target
@@ -26,7 +26,7 @@ public final class FrameGate: Sendable {
     }
 
     /// The same check off the caller's executor.
-    public func allows(_ target: PrivacyTarget) async -> Bool {
+    package func allows(_ target: PrivacyTarget) async -> Bool {
         await DispatchQueue.global(qos: .userInitiated).perform { [self] in allowsBlocking(target) }
     }
 }

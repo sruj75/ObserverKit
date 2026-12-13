@@ -1,13 +1,13 @@
 import Foundation
 
 /// Screen-space bounds of an Accessibility element, stored as JSON in `ui_events.element_bounds`.
-public struct ElementBounds: Sendable, Equatable, Codable {
-    public var x: Double
-    public var y: Double
-    public var width: Double
-    public var height: Double
+package struct ElementBounds: Sendable, Equatable, Codable {
+    package var x: Double
+    package var y: Double
+    package var width: Double
+    package var height: Double
 
-    public init(x: Double, y: Double, width: Double, height: Double) {
+    package init(x: Double, y: Double, width: Double, height: Double) {
         self.x = x
         self.y = y
         self.width = width
@@ -16,34 +16,34 @@ public struct ElementBounds: Sendable, Equatable, Codable {
 }
 
 /// One container in an element's ancestor chain (`AXWindow`, `AXGroup`, `AXToolbar`, ...).
-public struct AncestorHop: Sendable, Equatable, Codable {
-    public var role: String
+package struct AncestorHop: Sendable, Equatable, Codable {
+    package var role: String
     /// The container's title, or its description when it has no title.
-    public var name: String?
+    package var name: String?
 
-    public init(role: String, name: String? = nil) {
+    package init(role: String, name: String? = nil) {
         self.role = role
         self.name = name
     }
 }
 
 /// The Accessibility element an event refers to: the clicked element, or the focused one for `window_focus`.
-public struct ElementContext: Sendable, Equatable {
+package struct ElementContext: Sendable, Equatable {
     /// UTF-8 byte limits.
-    public static let maxNameBytes = 200
-    public static let maxDescriptionBytes = 200
-    public static let maxClickValueBytes = 500
-    public static let maxFocusedValueBytes = 1000
-    public static let maxAncestorHops = 12
-    public static let maxAncestorNameLength = 80
+    package static let maxNameBytes = 200
+    package static let maxDescriptionBytes = 200
+    package static let maxClickValueBytes = 500
+    package static let maxFocusedValueBytes = 1000
+    package static let maxAncestorHops = 12
+    package static let maxAncestorNameLength = 80
 
-    public let role: String
-    public let name: String?
-    public let value: String?
-    public let description: String?
-    public let bounds: ElementBounds?
+    package let role: String
+    package let name: String?
+    package let value: String?
+    package let description: String?
+    package let bounds: ElementBounds?
     /// The element's containers as stored in `element_ancestors` (see `init`).
-    public let ancestors: [AncestorHop]
+    package let ancestors: [AncestorHop]
 
     /// Name, description and value are truncated by UTF-8 bytes, then `redact` runs on the
     /// truncated value and on each ancestor name. Use `maxValueBytes: maxFocusedValueBytes` for the
@@ -52,7 +52,7 @@ public struct ElementContext: Sendable, Equatable {
     /// `ancestors` arrives nearest container first (walking `AXParent` upward) and is stored root
     /// first. Above `maxAncestorHops` the middle is dropped, keeping half nearest the root and the
     /// rest nearest the element. Each name is trimmed, capped at 80 characters and dropped when empty.
-    public init(
+    package init(
         role: String,
         name: String? = nil,
         value: String? = nil,
@@ -81,12 +81,12 @@ public struct ElementContext: Sendable, Equatable {
     }
 
     /// The stored name of a password field.
-    public static let passwordFieldName = "[password field]"
+    package static let passwordFieldName = "[password field]"
 
     /// A password field (`PrivacyPolicy.isPasswordField`) as recorded: role, bounds and
     /// "[password field]" only. Value, description and ancestors are dropped, because surrounding
     /// container names often reveal the site or account.
-    public static func passwordField(role: String, bounds: ElementBounds?) -> ElementContext {
+    package static func passwordField(role: String, bounds: ElementBounds?) -> ElementContext {
         ElementContext(role: role, name: passwordFieldName, bounds: bounds)
     }
 }

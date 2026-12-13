@@ -5,15 +5,15 @@ import Foundation
 /// Arc is listed without an AppleScript name (its bridge is broken; its private windows are found
 /// by `AXIdentifier`). Dia, Safari and Firefox are not listed; the identifier and title checks
 /// cover them.
-public struct BrowserAutomationTarget: Sendable, Equatable {
-    public let name: String
+package struct BrowserAutomationTarget: Sendable, Equatable {
+    package let name: String
     /// Lowercase app names that resolve to this browser.
-    public let aliases: [String]
-    public let bundleID: String
+    package let aliases: [String]
+    package let bundleID: String
     /// The name used in `tell application "…"`, or nil when the browser can't be queried.
-    public let appleScriptName: String?
+    package let appleScriptName: String?
 
-    public static let all: [BrowserAutomationTarget] = [
+    package static let all: [BrowserAutomationTarget] = [
         BrowserAutomationTarget(name: "Arc", aliases: ["arc"], bundleID: "company.thebrowser.Browser", appleScriptName: nil),
         BrowserAutomationTarget(name: "Google Chrome", aliases: ["google chrome", "chrome"], bundleID: "com.google.Chrome", appleScriptName: "Google Chrome"),
         BrowserAutomationTarget(name: "Brave Browser", aliases: ["brave browser", "brave"], bundleID: "com.brave.Browser", appleScriptName: "Brave Browser"),
@@ -25,14 +25,14 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
 
     /// The app name equals an alias, or starts with one followed by a space ("Microsoft Edge
     /// Helper"), case-insensitively.
-    public static func target(forAppName appName: String?) -> BrowserAutomationTarget? {
+    package static func target(forAppName appName: String?) -> BrowserAutomationTarget? {
         guard let appName else { return nil }
         return all.first { AppNameMatch.isNamed(appName, anyOf: $0.aliases) }
     }
 
     /// The script for `osascript -e`: the names of every incognito window joined by "~~~", "none",
     /// or "not_running". Nil when the browser can't be queried.
-    public var script: String? {
+    package var script: String? {
         guard let name = appleScriptName else { return nil }
         return """
         if application "\(name)" is running then
@@ -67,11 +67,32 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
 
     /// Parses `script`'s trimmed output into the incognito window titles: nil for "not_running"
     /// (a failed query), an empty set for "none".
-    public static func parse(_ output: String) -> Set<String>? {
+    package static func parse(_ output: String) -> Set<String>? {
         switch output.trimmingCharacters(in: .whitespacesAndNewlines) {
         case "not_running": return nil
         case "none": return []
         case let titles: return Set(titles.components(separatedBy: "~~~"))
+        }
+    }
+}
+
+/// Whether the private-window check can ask the running Chrome-based browsers, from each one's
+/// Automation grant.
+package enum BrowserCheckState: Sendable, Equatable {
+    /// No Chrome-based browser is running, so macOS can't be asked (the target must be running).
+    case noBrowserRunning
+    case allowed
+    /// At least one running browser has not granted permission; these are the ones to ask.
+    case needsPermission(bundleIDs: [String])
+
+    package init(browsers: [(browser: BrowserAutomationTarget, granted: Bool)]) {
+        let missing = browsers.filter { !$0.granted }.map(\.browser.bundleID)
+        if browsers.isEmpty {
+            self = .noBrowserRunning
+        } else if missing.isEmpty {
+            self = .allowed
+        } else {
+            self = .needsPermission(bundleIDs: missing)
         }
     }
 }
@@ -82,9 +103,9 @@ public struct BrowserAutomationTarget: Sendable, Equatable {
 /// An answer is reused for 2 s; a failed query (nil) is not retried for 30 s. A window is incognito
 /// when its title is exactly one of the reported titles. A negative answer is not final: the title
 /// check in `PrivacyPolicy.allowsFrame` still applies.
-public struct BrowserIncognitoCache: Sendable {
-    public static let successTTL: Duration = .seconds(2)
-    public static let failureBackoff: Duration = .seconds(30)
+package struct BrowserIncognitoCache: Sendable {
+    package static let successTTL: Duration = .seconds(2)
+    package static let failureBackoff: Duration = .seconds(30)
 
     private struct Entry: Sendable {
         var incognitoTitles: Set<String>?
@@ -93,12 +114,12 @@ public struct BrowserIncognitoCache: Sendable {
 
     private var entries: [String: Entry] = [:]
 
-    public init() {}
+    package init() {}
 
     /// Whether the browser says the window titled `title` is incognito. Nil when the app is not a
     /// queryable browser or its last query failed. `query` gets the AppleScript name, runs
     /// `BrowserAutomationTarget.script`, and returns `parse` of its output (nil on any failure).
-    public mutating func isIncognito(
+    package mutating func isIncognito(
         appName: String?, title: String, now: ContinuousClock.Instant, query: (String) -> Set<String>?
     ) -> Bool? {
         guard let target = BrowserAutomationTarget.target(forAppName: appName),

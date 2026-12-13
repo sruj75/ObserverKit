@@ -1,19 +1,19 @@
 /// Modifier keys held during an event, stored in `ui_events.modifiers`.
 ///
 /// Bits: 1 shift, 2 control, 4 option, 8 command, 16 caps lock, 32 fn.
-public struct Modifiers: OptionSet, Sendable, Hashable {
-    public let rawValue: UInt8
+package struct Modifiers: OptionSet, Sendable, Hashable {
+    package let rawValue: UInt8
 
-    public init(rawValue: UInt8) {
+    package init(rawValue: UInt8) {
         self.rawValue = rawValue
     }
 
-    public static let shift = Modifiers(rawValue: 1 << 0)
-    public static let control = Modifiers(rawValue: 1 << 1)
-    public static let option = Modifiers(rawValue: 1 << 2)
-    public static let command = Modifiers(rawValue: 1 << 3)
-    public static let capsLock = Modifiers(rawValue: 1 << 4)
-    public static let function = Modifiers(rawValue: 1 << 5)
+    package static let shift = Modifiers(rawValue: 1 << 0)
+    package static let control = Modifiers(rawValue: 1 << 1)
+    package static let option = Modifiers(rawValue: 1 << 2)
+    package static let command = Modifiers(rawValue: 1 << 3)
+    package static let capsLock = Modifiers(rawValue: 1 << 4)
+    package static let function = Modifiers(rawValue: 1 << 5)
 
     /// `CGEventFlags` mask bits, as raw values because this module must not import CoreGraphics.
     private static let cgFlagMapping: [(cgMask: UInt64, modifier: Modifiers)] = [
@@ -26,7 +26,7 @@ public struct Modifiers: OptionSet, Sendable, Hashable {
     ]
 
     /// Maps a raw `CGEventFlags` value to the stored bitmask.
-    public init(cgEventFlags: UInt64) {
+    package init(cgEventFlags: UInt64) {
         var result: Modifiers = []
         for (mask, modifier) in Self.cgFlagMapping where cgEventFlags & mask != 0 {
             result.insert(modifier)
@@ -35,7 +35,7 @@ public struct Modifiers: OptionSet, Sendable, Hashable {
     }
 
     /// True when Command or Control is held. Such keystrokes are shortcuts, not typed text.
-    public var isChord: Bool {
+    package var isChord: Bool {
         !isDisjoint(with: [.command, .control])
     }
 }

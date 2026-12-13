@@ -3,14 +3,14 @@ import ObserverCore
 import os
 
 /// A pasteboard change to record as a `clipboard` event.
-public struct ClipboardCapture: Sendable, Equatable {
-    public var operation: ClipboardOperation
+package struct ClipboardCapture: Sendable, Equatable {
+    package var operation: ClipboardOperation
     /// The pasteboard's plain text; nil when content recording is off, the main thread didn't
     /// answer, or there is no text.
-    public var text: String?
+    package var text: String?
     /// The focus the copy happened in, for the event's app and window.
-    public var focus: FocusSnapshot
-    public var timestamp: Date
+    package var focus: FocusSnapshot
+    package var timestamp: Date
 }
 
 /// Reads the pasteboard for clipboard events.
@@ -32,12 +32,12 @@ public struct ClipboardCapture: Sendable, Equatable {
 ///
 /// Guarantee: `captures` holds only changes made while the focus passed `allowsFocusEvents` and
 /// stayed the same through the read, each change once. Consumers need not check the focus again.
-public final class ClipboardMonitor: @unchecked Sendable {
-    public static let pollInterval: Duration = .milliseconds(750)
-    public static let readTimeout: DispatchTimeInterval = .seconds(2)
-    public static let maxWaitingRequests = 4
+package final class ClipboardMonitor: @unchecked Sendable {
+    package static let pollInterval: Duration = .milliseconds(750)
+    package static let readTimeout: DispatchTimeInterval = .seconds(2)
+    package static let maxWaitingRequests = 4
 
-    public let captures: AsyncStream<ClipboardCapture>
+    package let captures: AsyncStream<ClipboardCapture>
     private let continuation: AsyncStream<ClipboardCapture>.Continuation
     private let policy: PrivacyPolicy
     private let focus: @Sendable () -> FocusSnapshot
@@ -60,7 +60,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
 
     /// `focus` returns the current `FocusTracker` snapshot. `readContent` false records events
     /// without text (`captureClipboardContent`).
-    public init(policy: PrivacyPolicy, readContent: Bool, focus: @escaping @Sendable () -> FocusSnapshot) {
+    package init(policy: PrivacyPolicy, readContent: Bool, focus: @escaping @Sendable () -> FocusSnapshot) {
         self.policy = policy
         self.readContent = readContent
         self.focus = focus
@@ -72,7 +72,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
     }
 
     /// Starts the poll. The gate was seeded at init, so content copied before is never recorded.
-    public func start() {
+    package func start() {
         let task = Task { [self] in
             await onQueue { [self] in watermark.reseed(NSPasteboard.general.changeCount) }
             while !Task.isCancelled {
@@ -84,7 +84,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
         state.withLock { $0.poller = task }
     }
 
-    public func stop() {
+    package func stop() {
         state.withLock {
             $0.poller?.cancel()
             $0.stopped = true
@@ -93,7 +93,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
     }
 
     /// Handles a Cmd+C, Cmd+X or Cmd+V key-down.
-    public func request(_ operation: ClipboardOperation) {
+    package func request(_ operation: ClipboardOperation) {
         let accepted = state.withLock { state -> Bool in
             guard !state.stopped, state.waitingRequests < Self.maxWaitingRequests else { return false }
             state.waitingRequests += 1

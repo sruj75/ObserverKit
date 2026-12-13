@@ -19,14 +19,14 @@ import Foundation
 ///
 /// `finish` restarts the debounce, checkpoint and idle clocks for every attempt: stored, deduped,
 /// discarded or failed.
-public struct CaptureLoop: Sendable {
+package struct CaptureLoop: Sendable {
     /// A whole capture past this is abandoned and counts as failed.
-    public static let operationTimeout: Duration = .seconds(20)
+    package static let operationTimeout: Duration = .seconds(20)
     /// After this many consecutive failures the loop backs off.
-    public static let backoffAfterErrors = 3
-    public static let maxBackoff: Duration = .seconds(30)
+    package static let backoffAfterErrors = 3
+    package static let maxBackoff: Duration = .seconds(30)
 
-    public enum Step: Sendable, Equatable {
+    package enum Step: Sendable, Equatable {
         case none
         case capture(TriggerRequest)
         /// Link these events to the stored frame `frameID`: the screen is unchanged since it.
@@ -35,7 +35,7 @@ public struct CaptureLoop: Sendable {
     }
 
     /// How a capture attempt ended.
-    public enum Outcome: Sendable, Equatable {
+    package enum Outcome: Sendable, Equatable {
         /// A frame row was written.
         case stored(frameID: Int64, contentHash: Int64?)
         /// Skipped because its content hash equals the last stored frame's.
@@ -47,18 +47,18 @@ public struct CaptureLoop: Sendable {
     }
 
     /// How a capture takes its screenshot.
-    public struct ScreenshotPlan: Sendable, Equatable {
+    package struct ScreenshotPlan: Sendable, Equatable {
         /// Wait `CaptureScheduler.contextCaptureSettle` first, so the new app can draw.
-        public var settle: Bool
+        package var settle: Bool
         /// A one-off screenshot rather than the stream's latest frame.
-        public var fresh: Bool
+        package var fresh: Bool
     }
 
-    public struct Finish: Sendable, Equatable {
+    package struct Finish: Sendable, Equatable {
         /// Events of a deduped or discarded capture, to link to the last stored frame.
-        public var link: Step?
+        package var link: Step?
         /// How long to wait before the next pass after repeated failures.
-        public var backoff: Duration?
+        package var backoff: Duration?
     }
 
     private var queue = TriggerQueue()
@@ -66,34 +66,34 @@ public struct CaptureLoop: Sendable {
     private var probe: VisualChangeProbe
     private var liveness: StreamLivenessWatch
     /// The last stored frame, for linking debounced and deduped captures.
-    public private(set) var lastStoredFrameID: Int64?
+    package private(set) var lastStoredFrameID: Int64?
     private var lastDisplay: UInt32?
     /// The focused pid when the last screenshot was taken.
     private var lastScreenshotPID: Int32?
     private var consecutiveErrors = 0
 
-    public init(now: ContinuousClock.Instant) {
+    package init(now: ContinuousClock.Instant) {
         scheduler = CaptureScheduler(now: now)
         probe = VisualChangeProbe(now: now)
         liveness = StreamLivenessWatch(now: now)
     }
 
-    public var isQueueEmpty: Bool { queue.isEmpty }
+    package var isQueueEmpty: Bool { queue.isEmpty }
 
-    public mutating func push(_ request: TriggerRequest) {
+    package mutating func push(_ request: TriggerRequest) {
         queue.push(request)
     }
 
     /// Drops buffered triggers and the held soft checkpoint, because the recording gate closed.
     /// Their events stay unlinked.
-    public mutating func discardPending() {
+    package mutating func discardPending() {
         _ = queue.drain()
         _ = scheduler.discardDeferred()
     }
 
     /// The step for this pass. `canProbe` is false when no visual check is possible (no Screen
     /// Recording); `lastKeyDownAt` is the last key-down the Recorder saw.
-    public mutating func next(now: ContinuousClock.Instant, lastKeyDownAt: ContinuousClock.Instant?, canProbe: Bool) -> Step {
+    package mutating func next(now: ContinuousClock.Instant, lastKeyDownAt: ContinuousClock.Instant?, canProbe: Bool) -> Step {
         if let request = queue.drain() ?? scheduler.pollActivity(now: now) {
             return decide(request, now: now)
         }
@@ -106,20 +106,20 @@ public struct CaptureLoop: Sendable {
 
     /// Finishes a visual check with the probe's frame, nil when getting it failed or timed out
     /// (the check still counts). A change above the threshold requests `.visualChange`.
-    public mutating func visualCheck(_ frame: BGRAFrame?, now: ContinuousClock.Instant) -> Step {
+    package mutating func visualCheck(_ frame: BGRAFrame?, now: ContinuousClock.Instant) -> Step {
         guard probe.check(frame, now: now) else { return .none }
         return decide(TriggerRequest(.visualChange), now: now)
     }
 
     /// Whether a capture with this window-text hash should be stored (`CaptureScheduler.shouldStore`).
-    public func shouldStore(hash: Int64?, trigger: CaptureTrigger, now: ContinuousClock.Instant) -> Bool {
+    package func shouldStore(hash: Int64?, trigger: CaptureTrigger, now: ContinuousClock.Instant) -> Bool {
         scheduler.shouldStore(hash: hash, trigger: trigger, now: now)
     }
 
     /// When the focused app differs from the one at the last screenshot, the capture settles first
     /// and takes fresh pixels, as do triggers that `needsFreshPixels`. Only asked when a screenshot
     /// will be taken.
-    public func screenshotPlan(trigger: CaptureTrigger, focusedPID: Int32?) -> ScreenshotPlan {
+    package func screenshotPlan(trigger: CaptureTrigger, focusedPID: Int32?) -> ScreenshotPlan {
         let contextChanged = focusedPID != lastScreenshotPID
         return ScreenshotPlan(settle: contextChanged, fresh: contextChanged || trigger.needsFreshPixels)
     }
@@ -128,7 +128,7 @@ public struct CaptureLoop: Sendable {
     /// it, the frame becomes the visual reference (cleared first when the display changed), and
     /// the stream's delivery sequence feeds the liveness watch. Returns true when the stream looks
     /// frozen and must be rebuilt.
-    public mutating func screenshotTaken(
+    package mutating func screenshotTaken(
         _ frame: BGRAFrame?, display: UInt32, focusedPID: Int32?, sequence: UInt64?, now: ContinuousClock.Instant
     ) -> Bool {
         lastScreenshotPID = focusedPID
@@ -141,7 +141,7 @@ public struct CaptureLoop: Sendable {
     }
 
     /// Ends a capture attempt. `tokens` are the attempt's events.
-    public mutating func finish(_ outcome: Outcome, tokens: [UUID], now: ContinuousClock.Instant) -> Finish {
+    package mutating func finish(_ outcome: Outcome, tokens: [UUID], now: ContinuousClock.Instant) -> Finish {
         scheduler.markCaptured(now: now)
         switch outcome {
         case .stored(let frameID, let hash):

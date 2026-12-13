@@ -2,7 +2,4 @@
 .build/
 .swiftpm/
 
-# App bundle assembled by scripts/build-app.sh
-build/
-
 .DS_Store

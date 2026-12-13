@@ -287,7 +287,7 @@ private final class FakeNode {
         #expect(cache.cached("com.google.Chrome", now: start + .seconds(30)) == nil)
         cache.record("com.google.Chrome", granted: true, now: start + .seconds(30))
         #expect(cache.cached("com.google.Chrome", now: start + .seconds(3600)) == true)
-        // A revoke seen by the menu replaces the session grant.
+        // A revoke seen by a status check replaces the session grant.
         cache.record("com.google.Chrome", granted: false, now: start + .seconds(3600))
         #expect(cache.cached("com.google.Chrome", now: start + .seconds(3601)) == false)
     }

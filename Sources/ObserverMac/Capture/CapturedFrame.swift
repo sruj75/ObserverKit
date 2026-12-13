@@ -10,19 +10,19 @@ import VideoToolbox
 /// ScreenCaptureKit, kept without copying.
 ///
 /// The buffer is read-only once delivered, so passing it between threads is safe.
-public struct CapturedFrame: @unchecked Sendable {
-    public let pixelBuffer: CVPixelBuffer
-    public let displayID: CGDirectDisplayID
+package struct CapturedFrame: @unchecked Sendable {
+    package let pixelBuffer: CVPixelBuffer
+    package let displayID: CGDirectDisplayID
     /// The display's bounds in global points, for mapping a window onto the image.
-    public let displayFrame: ScreenRect
-    public let capturedAt: Date
+    package let displayFrame: ScreenRect
+    package let capturedAt: Date
 
-    public var width: Int { CVPixelBufferGetWidth(pixelBuffer) }
-    public var height: Int { CVPixelBufferGetHeight(pixelBuffer) }
+    package var width: Int { CVPixelBufferGetWidth(pixelBuffer) }
+    package var height: Int { CVPixelBufferGetHeight(pixelBuffer) }
 
     /// Lends the pixels as a `BGRAFrame` for `FrameComparer`/`VisualChangeProbe`; nil when the
     /// buffer can't be locked.
-    public func withBGRA<R>(_ body: (BGRAFrame) throws -> R) rethrows -> R? {
+    package func withBGRA<R>(_ body: (BGRAFrame) throws -> R) rethrows -> R? {
         guard CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
         guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return nil }
@@ -32,7 +32,7 @@ public struct CapturedFrame: @unchecked Sendable {
     }
 
     /// The pixels as a `CGImage`, for OCR and the JPEG.
-    public func cgImage() -> CGImage? {
+    package func cgImage() -> CGImage? {
         var image: CGImage?
         VTCreateCGImageFromCVPixelBuffer(pixelBuffer, options: nil, imageOut: &image)
         return image
@@ -40,10 +40,10 @@ public struct CapturedFrame: @unchecked Sendable {
 }
 
 /// Encodes the stored screenshot: scaled to at most 1920 px wide (bilinear), JPEG quality 0.8.
-public enum JPEGEncoder {
-    public static let quality = 0.8
+package enum JPEGEncoder {
+    package static let quality = 0.8
 
-    public static func encode(_ image: CGImage, maxWidth: Int = DisplayGeometry.maxSnapshotWidth) -> Data? {
+    package static func encode(_ image: CGImage, maxWidth: Int = DisplayGeometry.maxSnapshotWidth) -> Data? {
         let size = DisplayGeometry.snapshotSize(width: image.width, height: image.height, maxWidth: maxWidth)
         let output: CGImage
         if size.width == image.width && size.height == image.height {

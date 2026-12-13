@@ -7,7 +7,7 @@ import Foundation
 ///
 /// The order of `patterns` decides which tag wins when patterns overlap, so the older, broader
 /// GitHub, OpenAI and Anthropic entries stay after the specific ones.
-public enum PIIRedactor {
+package enum PIIRedactor {
     /// Returns `text` with every PII match replaced by its tag, or `text` unchanged when nothing matches.
     ///
     /// 1. Find which patterns match the original text.
@@ -15,7 +15,7 @@ public enum PIIRedactor {
     /// 3. Run each pattern that matched in step 1, in list order, on the progressively sanitized text.
     ///
     /// A pattern that only matches after an earlier replacement is therefore not applied.
-    public static func redact(_ text: String) -> String {
+    package static func redact(_ text: String) -> String {
         let matched = patterns.filter { $0.regex.matches(text) }
         guard !matched.isEmpty else { return text }
 

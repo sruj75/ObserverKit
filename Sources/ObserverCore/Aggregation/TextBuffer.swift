@@ -11,8 +11,8 @@
 ///
 /// The Recorder requests a `typing_pause` trigger for every flushed burst, and drops the
 /// event itself when typed-text recording is off.
-public struct TextBuffer: Sendable {
-    public let idleTimeout: Duration
+package struct TextBuffer: Sendable {
+    package let idleTimeout: Duration
     private let redact: @Sendable (String) -> String
 
     private struct Burst {
@@ -25,7 +25,7 @@ public struct TextBuffer: Sendable {
     /// The open burst; never holds empty text.
     private var current: Burst?
 
-    public init(
+    package init(
         idleTimeout: Duration = .milliseconds(300),
         redact: @escaping @Sendable (String) -> String = PIIRedactor.redact
     ) {
@@ -34,12 +34,12 @@ public struct TextBuffer: Sendable {
     }
 
     /// When the open burst goes idle, or nil if nothing is buffered.
-    public var deadline: ContinuousClock.Instant? {
+    package var deadline: ContinuousClock.Instant? {
         current.map { $0.lastInput + idleTimeout }
     }
 
     /// Adds a keystroke. Returns the previous burst when it went idle or targeted a different app or window.
-    public mutating func push(
+    package mutating func push(
         _ key: TypedKey,
         context: EventContext,
         stamp: EventStamp,
@@ -67,20 +67,20 @@ public struct TextBuffer: Sendable {
     }
 
     /// Flushes the burst if `deadline` has passed.
-    public mutating func flushIfDue(now: ContinuousClock.Instant) -> UIEvent? {
+    package mutating func flushIfDue(now: ContinuousClock.Instant) -> UIEvent? {
         guard let deadline, now >= deadline else { return nil }
         return flush()
     }
 
     /// Ends the burst now, redacting its text. Returns nil if nothing is buffered.
-    public mutating func flush() -> UIEvent? {
+    package mutating func flush() -> UIEvent? {
         guard let burst = current else { return nil }
         current = nil
         return UIEvent(stamp: burst.stamp, context: burst.context, kind: .text(redact(String(burst.text))))
     }
 
     /// Drops any buffered text without emitting it (pause, lock).
-    public mutating func discard() {
+    package mutating func discard() {
         current = nil
     }
 }

@@ -1,10 +1,10 @@
 /// Reads the pasteboard so its content is labeled with the right change.
-public enum StableRead {
-    public static let maxAttempts = 3
+package enum StableRead {
+    package static let maxAttempts = 3
 
     /// Reads the change count, the content, and the change count again, up to `maxAttempts` times,
     /// and returns the first read whose counts match. Nil when the pasteboard kept changing.
-    public static func read<Content>(
+    package static func read<Content>(
         changeCount: () -> Int, content: () -> Content, maxAttempts: Int = maxAttempts
     ) -> (changeCount: Int, content: Content)? {
         for _ in 0..<maxAttempts {

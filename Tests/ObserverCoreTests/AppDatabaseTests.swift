@@ -91,20 +91,6 @@ import Testing
         #expect(try database.pool.write { try Int.fetchOne($0, sql: "PRAGMA busy_timeout") } == 5000)
     }
 
-    @Test func todayCountsStartAtLocalMidnight() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 5 * 3600 + 1800)!  // UTC+5:30
-        // Local midnight of Dec 11 is 2026-12-10T18:30:00Z.
-        let now = Date(timeIntervalSince1970: 1_796_932_800)  // 2026-12-10T20:00Z, Dec 11 01:30 local
-        try database.execute("""
-            INSERT INTO ui_events (timestamp, event_type) VALUES
-                ('2026-12-10T18:29:59.999Z', 'click'), ('2026-12-10T18:30:00.000Z', 'click'), ('2026-12-10T19:00:00.000Z', 'text');
-            INSERT INTO frames (timestamp, capture_trigger) VALUES
-                ('2026-12-10T10:00:00.000Z', 'idle'), ('2026-12-10T19:59:00.000Z', 'click');
-            """)
-        #expect(try database.todayCounts(now: now, calendar: calendar) == ActivityCounts(frames: 1, events: 2))
-    }
-
     @Test func anotherConnectionReadsWhileTheAppHoldsTheDatabase() throws {
         try database.execute("INSERT INTO ui_events (timestamp, event_type) VALUES ('2026-12-05T10:00:00.000Z', 'click')")
         let reader = try DatabaseQueue(path: temp.databasePath, configuration: { var c = Configuration(); c.readonly = true; return c }())

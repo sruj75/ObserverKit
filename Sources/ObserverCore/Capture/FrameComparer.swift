@@ -1,12 +1,12 @@
 /// A borrowed 32-bit BGRA image, as ScreenCaptureKit delivers it. `bytes` is valid only for the call
 /// it is passed to; nothing here keeps it.
-public struct BGRAFrame {
-    public let width: Int
-    public let height: Int
-    public let bytesPerRow: Int
-    public let bytes: UnsafeRawBufferPointer
+package struct BGRAFrame {
+    package let width: Int
+    package let height: Int
+    package let bytesPerRow: Int
+    package let bytes: UnsafeRawBufferPointer
 
-    public init(width: Int, height: Int, bytesPerRow: Int, bytes: UnsafeRawBufferPointer) {
+    package init(width: Int, height: Int, bytesPerRow: Int, bytes: UnsafeRawBufferPointer) {
         self.width = width
         self.height = height
         self.bytesPerRow = bytesPerRow
@@ -30,8 +30,8 @@ public struct BGRAFrame {
 ///   grayscale histograms.
 ///
 /// Each comparison makes the new frame the reference.
-public struct FrameComparer: Sendable {
-    public static let downscaleFactor = 4
+package struct FrameComparer: Sendable {
+    package static let downscaleFactor = 4
 
     /// A frame reduced to what comparison needs.
     struct Thumbnail {
@@ -43,11 +43,11 @@ public struct FrameComparer: Sendable {
 
     private var reference: Thumbnail?
 
-    public init() {}
+    package init() {}
 
     /// The difference from the previous frame: 0 (identical) to 1 (completely different, or no
     /// previous frame). An invalid frame returns 0 and leaves the reference unchanged.
-    public mutating func compare(_ frame: BGRAFrame) -> Double {
+    package mutating func compare(_ frame: BGRAFrame) -> Double {
         guard frame.isValid else { return 0 }
         let current = Self.thumbnail(of: frame)
         guard let previous = reference else {
@@ -61,7 +61,7 @@ public struct FrameComparer: Sendable {
     }
 
     /// Forgets the reference, so the next frame returns 1.
-    public mutating func reset() {
+    package mutating func reset() {
         reference = nil
     }
 

@@ -4,16 +4,16 @@ import ObserverCore
 import os
 
 /// A click attributed to the app, window and element under the pointer.
-public struct AttributedClick: Sendable, Equatable {
-    public var input: RawInput
-    public var appName: String
-    public var windowTitle: String
-    public var element: ElementContext?
+package struct AttributedClick: Sendable, Equatable {
+    package var input: RawInput
+    package var appName: String
+    package var windowTitle: String
+    package var element: ElementContext?
     /// The clicked browser window's page URL, for known browsers.
-    public var browserURL: String?
+    package var browserURL: String?
 
     /// The clicked app and window, for `PrivacyPolicy.allowsClick`.
-    public var privacyTarget: PrivacyTarget {
+    package var privacyTarget: PrivacyTarget {
         PrivacyTarget(appName: appName, pid: input.targetPID, windowTitle: windowTitle)
     }
 }
@@ -31,12 +31,12 @@ public struct AttributedClick: Sendable, Equatable {
 ///
 /// Guarantee: every click it returns passes `allowsClick` for the clicked app and window, so
 /// consumers need not check it again.
-public final class ClickAttributor: Sendable {
-    public static let maxAge: Duration = .seconds(2)
+package final class ClickAttributor: Sendable {
+    package static let maxAge: Duration = .seconds(2)
     /// The menu-bar band at the top of the screen.
-    public static let menuBarHeight = 30.0
+    package static let menuBarHeight = 30.0
     /// Time budget for the ancestor chain; the hop limit is `ElementContext.maxAncestorHops`.
-    public static let ancestorBudget: Duration = .milliseconds(15)
+    package static let ancestorBudget: Duration = .milliseconds(15)
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "click")
 
@@ -44,14 +44,14 @@ public final class ClickAttributor: Sendable {
     /// The observer's pid, from the policy.
     private let ownPID: pid_t?
 
-    public init(policy: PrivacyPolicy) {
+    package init(policy: PrivacyPolicy) {
         self.policy = policy
         self.ownPID = policy.ownPID
     }
 
     /// The age limit is checked before waiting for the AX queue, not after, so waiting behind
     /// another query keeps the click instead of dropping it.
-    public func attribute(_ input: RawInput) async -> AttributedClick? {
+    package func attribute(_ input: RawInput) async -> AttributedClick? {
         guard ContinuousClock.now - input.uptime <= Self.maxAge else { return Self.drop("older than 2 s", input) }
         return await AXQueue.shared.run { [self] in resolve(input) }
     }

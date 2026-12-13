@@ -1,7 +1,7 @@
 extension CaptureTrigger {
     /// Whether this capture needs a one-off screenshot instead of the stream's latest frame.
     /// A focused-app change also needs one (`CaptureLoop.screenshotPlan`).
-    public var needsFreshPixels: Bool {
+    package var needsFreshPixels: Bool {
         switch self {
         case .appSwitch, .windowFocus, .click, .visualChange: true
         case .typingPause, .scrollStop, .keyPress, .clipboard, .idle, .manual: false
@@ -10,15 +10,15 @@ extension CaptureTrigger {
 }
 
 /// A frame's stored text.
-public struct FrameContent: Sendable, Equatable {
-    public var accessibilityText: String?
-    public var fullText: String?
-    public var textSource: TextSource?
+package struct FrameContent: Sendable, Equatable {
+    package var accessibilityText: String?
+    package var fullText: String?
+    package var textSource: TextSource?
     /// `ContentHash` of the Accessibility text, or of the OCR text when there is none.
-    public var contentHash: Int64?
+    package var contentHash: Int64?
 
     /// Whether to run OCR: the Accessibility text is empty or thin (`TextQuality.isThin`).
-    public static func needsOCR(accessibilityText: String?, nodes: [TextNode], windowTitle: String?, browserURL: String?) -> Bool {
+    package static func needsOCR(accessibilityText: String?, nodes: [TextNode], windowTitle: String?, browserURL: String?) -> Bool {
         guard let accessibilityText, !accessibilityText.isEmpty else { return true }
         return TextQuality.isThin(nodes: nodes, windowTitle: windowTitle, browserURL: browserURL)
     }
@@ -26,7 +26,7 @@ public struct FrameContent: Sendable, Equatable {
     /// Combines the texts. Empty strings count as missing.
     /// - OCR only: `ocr`. Both: `hybrid`, `full_text` = Accessibility + "\n" + OCR.
     /// - Accessibility only: `accessibility`. Neither: no text and no hash.
-    public static func compose(accessibility: String?, ocr: String?) -> FrameContent {
+    package static func compose(accessibility: String?, ocr: String?) -> FrameContent {
         let accessibility = accessibility.flatMap { $0.isEmpty ? nil : $0 }
         let ocr = ocr.flatMap { $0.isEmpty ? nil : $0 }
         switch (accessibility, ocr) {

@@ -1,14 +1,14 @@
 /// Bounded searches over an Accessibility tree, generic over the node type so the caps are tested
 /// with a fake tree. `ObserverMac` runs them over live `AXUIElement`s.
-public enum AXTreeSearch {
-    public static let webAreaDepthCap = 12
-    public static let webAreaVisitCap = 75
+package enum AXTreeSearch {
+    package static let webAreaDepthCap = 12
+    package static let webAreaVisitCap = 75
 
     /// Depth-first from `root` to the first `AXWebArea`, reading its URL. Returns `.some(url)` once
     /// a web area is reached (its URL may be nil, and the search stops there), or nil when none was
     /// found within the caps. `visited` is checked before every node, so a wide tree never costs
     /// more than `visitCap` reads.
-    public static func firstWebAreaURL<Node>(
+    package static func firstWebAreaURL<Node>(
         from root: Node,
         role: (Node) -> String?,
         url: (Node) -> String?,
@@ -33,7 +33,7 @@ public enum AXTreeSearch {
 
     /// The first `AXTextField` or `AXComboBox`, within 5 levels, whose value looks like a URL,
     /// without entering web areas (a URL typed into a page is not the browser's address).
-    public static func addressBarURL<Node>(
+    package static func addressBarURL<Node>(
         from root: Node,
         role: (Node) -> String?,
         value: (Node) -> String?,
@@ -57,18 +57,18 @@ public enum AXTreeSearch {
     }
 
     /// A labeled element found under the pointer.
-    public struct LabeledMatch<Node> {
-        public var node: Node
-        public var role: String
-        public var label: String
-        public var bounds: ElementBounds
+    package struct LabeledMatch<Node> {
+        package var node: Node
+        package var role: String
+        package var label: String
+        package var bounds: ElementBounds
     }
 
     /// Searches below an unnamed hit-test element (5 levels, 96 elements) for the labeled control
     /// under the pointer. Only children whose bounds contain the point (edges inclusive) are
     /// entered or matched; a match found deeper wins, and among siblings the smallest area wins.
     /// `label` is `AXRules.label`'s rule.
-    public static func labeledDescendant<Node>(
+    package static func labeledDescendant<Node>(
         of root: Node,
         x: Double, y: Double,
         role: (Node) -> String?,
