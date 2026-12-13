@@ -85,6 +85,9 @@ package struct RecorderCore: Sendable {
     /// `!userPaused && !systemSuspended`.
     package var isRecording: Bool { !userPaused && !systemSuspended }
 
+    /// What the adapters must deliver for the current settings.
+    package var inputDemand: InputDemand { InputDemand(settings) }
+
     /// When the open typing burst or scroll gesture ends on its own; call `flushDue` then.
     package var deadline: ContinuousClock.Instant? {
         [text.deadline, scroll.deadline].compactMap { $0 }.min()

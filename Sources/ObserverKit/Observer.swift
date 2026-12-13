@@ -36,7 +36,9 @@ public final class Observer {
     private let recorder: Recorder
     private let engine: CaptureEngine
     private let focusTracker: FocusTracker
-    private let clipboard: ClipboardMonitor?
+    /// What the tap and the clipboard monitor deliver; the Recorder publishes it.
+    private let demand: InputDemandSignal
+    private let clipboard: ClipboardMonitor
     private var tap: InputTap?
     private var tapTask: Task<Void, Never>?
     private var tasks: [Task<Void, Never>] = []
@@ -71,12 +73,12 @@ public final class Observer {
         let focusTracker = FocusTracker(policy: policy)
         self.focusTracker = focusTracker
         let focus: @Sendable () -> FocusSnapshot = { focusTracker.current }
-        clipboard = settings.recorder.captureClipboard
-            ? ClipboardMonitor(policy: policy, readContent: settings.recorder.captureClipboardContent, focus: focus)
-            : nil
-
         let core = RecorderCore(settings: settings.recorder, userPaused: settings.userPaused,
                                 systemSuspended: systemState.isSuspended, now: Date())
+        let demand = InputDemandSignal(core.inputDemand)
+        self.demand = demand
+        let clipboard = ClipboardMonitor(policy: policy, demand: demand, focus: focus)
+        self.clipboard = clipboard
         let signals = RecordingSignals(isRecording: core.isRecording)
         engine = CaptureEngine(.init(
             reader: WindowTextReader(policy: policy),
@@ -89,7 +91,7 @@ public final class Observer {
             reportScreenEnumeration: { found in
                 await MainActor.run { systemState.reportScreenEnumeration(displaysFound: found) }
             }))
-        recorder = Recorder(core: core, signals: signals, writer: writer, engine: engine,
+        recorder = Recorder(core: core, signals: signals, demand: demand, writer: writer, engine: engine,
                             attributor: ClickAttributor(policy: policy), clipboard: clipboard)
 
         let initial = Self.state(settings: settings, systemState: systemState, browserCheck: .noBrowserRunning)
@@ -125,7 +127,7 @@ public final class Observer {
         stopping = true
         tap?.stop()
         focusTracker.stop()
-        clipboard?.stop()
+        clipboard.stop()
         systemState.stop()
         // The streams have ended; let the consumers finish what was already delivered.
         await tapTask?.value
@@ -179,28 +181,26 @@ public final class Observer {
         guard !recordingInputs, !stopping else { return }
         recordingInputs = true
         focusTracker.start()
-        clipboard?.start()
+        clipboard.start()
         startTapIfPossible()
-        let (recorder, focusTracker) = (recorder, focusTracker)
+        let (recorder, focusTracker, clipboard) = (recorder, focusTracker, clipboard)
         tasks.append(Task {
             for await change in focusTracker.changes {
                 await recorder.consume(change)
             }
         })
-        if let clipboard {
-            tasks.append(Task {
-                for await capture in clipboard.captures {
-                    await recorder.consume(capture)
-                }
-            })
-        }
+        tasks.append(Task {
+            for await capture in clipboard.captures {
+                await recorder.consume(capture)
+            }
+        })
     }
 
     /// Creates the event tap; success is what tells `SystemState` Input Monitoring is granted.
     private func startTapIfPossible() {
         guard tap == nil, !stopping else { return }
         let focusTracker = focusTracker
-        let tap = InputTap(captureMouseMove: settings.recorder.captureMouseMove, policy: policy) { focusTracker.current }
+        let tap = InputTap(demand: demand, policy: policy) { focusTracker.current }
         let created = tap.start()
         systemState.reportInputTap(created: created)
         guard created else {

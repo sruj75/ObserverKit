@@ -179,6 +179,31 @@ import Testing
         #expect(recorder.clipboard(.polled, text: "x", focus: notes, timestamp: date(10)).isEmpty)
     }
 
+    // MARK: Input demand
+
+    @Test(arguments: [false, true], [
+        (clipboard: false, content: false, demand: ClipboardDemand.off),
+        (clipboard: false, content: true, demand: .off),
+        (clipboard: true, content: false, demand: .eventsOnly),
+        (clipboard: true, content: true, demand: .withContent),
+    ])
+    func inputDemandFollowsTheSettings(moves: Bool, clipboard: (clipboard: Bool, content: Bool, demand: ClipboardDemand)) {
+        let settings = RecorderSettings(
+            captureMouseMove: moves, captureClipboard: clipboard.clipboard, captureClipboardContent: clipboard.content)
+        #expect(core(settings).inputDemand == InputDemand(mouseMoves: moves, clipboard: clipboard.demand))
+    }
+
+    @Test func inputDemandDefaults() {
+        #expect(core().inputDemand == InputDemand(mouseMoves: false, clipboard: .withContent))
+    }
+
+    @Test func changingTheSettingsChangesTheDemand() {
+        var recorder = core()
+        recorder.settings.captureMouseMove = true
+        recorder.settings.captureClipboard = false
+        #expect(recorder.inputDemand == InputDemand(mouseMoves: true, clipboard: .off))
+    }
+
     // MARK: Clicks and focus
 
     @Test func clickGoesThroughAttribution() throws {

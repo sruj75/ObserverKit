@@ -6,30 +6,33 @@ import os
 /// Owns the recording session: runs `RecorderCore` on everything the adapters deliver and carries
 /// out what it decides. The decisions live in `RecorderCore`; this actor only keeps the
 /// buffer timer and talks to the writer, the capture loop, the clipboard monitor and click
-/// attribution.
+/// attribution, and publishes what the adapters must deliver (`InputDemandSignal`).
 actor Recorder {
     private var core: RecorderCore
     private let signals: RecordingSignals
+    private let demand: InputDemandSignal
     private let writer: EventWriter
     private let engine: CaptureEngine
     private let attributor: ClickAttributor
-    private let clipboard: ClipboardMonitor?
+    private let clipboard: ClipboardMonitor
     private var timer: Task<Void, Never>?
     private var armedDeadline: ContinuousClock.Instant?
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "recorder")
 
     init(
-        core: RecorderCore, signals: RecordingSignals, writer: EventWriter, engine: CaptureEngine,
-        attributor: ClickAttributor, clipboard: ClipboardMonitor?
+        core: RecorderCore, signals: RecordingSignals, demand: InputDemandSignal, writer: EventWriter,
+        engine: CaptureEngine, attributor: ClickAttributor, clipboard: ClipboardMonitor
     ) {
         self.core = core
         self.signals = signals
+        self.demand = demand
         self.writer = writer
         self.engine = engine
         self.attributor = attributor
         self.clipboard = clipboard
         signals.publish(isRecording: core.isRecording, lastKeyDownAt: core.lastKeyDownAt)
+        demand.publish(core.inputDemand)
     }
 
     // MARK: Inputs
@@ -70,6 +73,7 @@ actor Recorder {
     /// typed text is turned off is not written.
     func setOptions(_ settings: RecorderSettings) {
         core.settings = settings
+        demand.publish(core.inputDemand)
     }
 
     /// Writes the open typing burst and scroll gesture. Call on quit, after input stopped.
@@ -106,7 +110,7 @@ actor Recorder {
             case .trigger(let request):
                 await engine.push(request)
             case .clipboardRequest(let operation):
-                clipboard?.request(operation)
+                clipboard.request(operation)
             case .attributeClick(let input):
                 // Off the actor: attribution waits for the AX queue, and input must keep flowing.
                 Task { [attributor] in
