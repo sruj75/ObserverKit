@@ -9,21 +9,21 @@ import Testing
 
     private func isDue(
         _ probe: VisualChangeProbe, nowMs: Int = 4000, triggerPending: Bool = false, canCapture: Bool = true,
-        lastKeyDownMs: Int? = nil
+        typing: Bool = false
     ) -> Bool {
-        probe.isDue(now: at(nowMs), triggerPending: triggerPending, canCapture: canCapture, lastKeyDownAt: lastKeyDownMs.map(at))
+        probe.isDue(now: at(nowMs), triggerPending: triggerPending, canCapture: canCapture, typing: typing)
     }
 
     // MARK: Gate
 
-    @Test func skipsWhileKeyboardActivityIsRecent() {
+    @Test func skipsWhileTyping() {
         let probe = VisualChangeProbe(now: at(0))
-        #expect(!isDue(probe, nowMs: 10_000, lastKeyDownMs: 10_000 - 6000 + 1))
+        #expect(!isDue(probe, nowMs: 10_000, typing: true))
     }
 
-    @Test func runsAfterKeyboardActivityIsQuiet() {
+    @Test func runsWhenNotTyping() {
         let probe = VisualChangeProbe(now: at(0))
-        #expect(isDue(probe, nowMs: 10_000, lastKeyDownMs: 10_000 - 6000))
+        #expect(isDue(probe, nowMs: 10_000, typing: false))
     }
 
     @Test func keepsTheExistingTriggerGate() {
@@ -32,10 +32,6 @@ import Testing
     }
 
     // MARK: Gate (ours)
-
-    @Test func noKeyYetCountsAsQuiet() {
-        #expect(isDue(VisualChangeProbe(now: at(0)), lastKeyDownMs: nil))
-    }
 
     @Test func waitsForTheDebounce() {
         #expect(!isDue(VisualChangeProbe(now: at(0)), canCapture: false))

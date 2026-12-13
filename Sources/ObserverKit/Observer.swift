@@ -38,6 +38,8 @@ public final class Observer {
     private let focusTracker: FocusTracker
     /// What the tap and the clipboard monitor deliver; the Recorder publishes it.
     private let demand: InputDemandSignal
+    /// Written by the tap, read by the capture loop.
+    private let typing = TypingSignal()
     private let clipboard: ClipboardMonitor
     private var tap: InputTap?
     private var tapTask: Task<Void, Never>?
@@ -87,6 +89,7 @@ public final class Observer {
             writer: writer,
             gate: FrameGate(policy: policy, probe: browserProbe),
             signals: signals,
+            typing: typing,
             focus: focus,
             reportScreenEnumeration: { found in
                 await MainActor.run { systemState.reportScreenEnumeration(displaysFound: found) }
@@ -200,7 +203,7 @@ public final class Observer {
     private func startTapIfPossible() {
         guard tap == nil, !stopping else { return }
         let focusTracker = focusTracker
-        let tap = InputTap(demand: demand, policy: policy) { focusTracker.current }
+        let tap = InputTap(demand: demand, typing: typing, policy: policy) { focusTracker.current }
         let created = tap.start()
         systemState.reportInputTap(created: created)
         guard created else {

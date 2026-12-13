@@ -31,7 +31,7 @@ actor Recorder {
         self.engine = engine
         self.attributor = attributor
         self.clipboard = clipboard
-        signals.publish(isRecording: core.isRecording, lastKeyDownAt: core.lastKeyDownAt)
+        signals.publish(isRecording: core.isRecording)
         demand.publish(core.inputDemand)
     }
 
@@ -122,7 +122,7 @@ actor Recorder {
     }
 
     private func publish() {
-        signals.publish(isRecording: core.isRecording, lastKeyDownAt: core.lastKeyDownAt)
+        signals.publish(isRecording: core.isRecording)
     }
 
     /// Keeps one timer armed for the earliest buffer deadline.

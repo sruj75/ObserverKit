@@ -7,7 +7,7 @@ import Foundation
 /// `StreamLivenessWatch`. The engine runs one pass per tick:
 /// 1. If `isQueueEmpty`, sleep `CaptureScheduler.pollInterval`. While recording is off, call
 ///    `discardPending()` instead of a pass.
-/// 2. `next(now:lastKeyDownAt:canProbe:)` drains the buffer, else asks `pollActivity` (idle, then
+/// 2. `next(now:canProbe:)` drains the buffer, else asks `pollActivity` (idle, then
 ///    the held soft checkpoint), else runs the visual-check gate, and decides the request:
 ///    - `.capture`: capture, asking `screenshotPlan` before it, `shouldStore` once the window text
 ///      is hashed, and calling `screenshotTaken` after a screenshot. Then `finish` with the
@@ -65,6 +65,8 @@ package struct CaptureLoop: Sendable {
     private var scheduler: CaptureScheduler
     private var probe: VisualChangeProbe
     private var liveness: StreamLivenessWatch
+    /// Holds the visual check back while the user types.
+    private let typing: TypingSignal
     /// The last stored frame, for linking debounced and deduped captures.
     package private(set) var lastStoredFrameID: Int64?
     private var lastDisplay: UInt32?
@@ -72,7 +74,8 @@ package struct CaptureLoop: Sendable {
     private var lastScreenshotPID: Int32?
     private var consecutiveErrors = 0
 
-    package init(now: ContinuousClock.Instant) {
+    package init(now: ContinuousClock.Instant, typing: TypingSignal) {
+        self.typing = typing
         scheduler = CaptureScheduler(now: now)
         probe = VisualChangeProbe(now: now)
         liveness = StreamLivenessWatch(now: now)
@@ -92,13 +95,13 @@ package struct CaptureLoop: Sendable {
     }
 
     /// The step for this pass. `canProbe` is false when no visual check is possible (no Screen
-    /// Recording); `lastKeyDownAt` is the last key-down the Recorder saw.
-    package mutating func next(now: ContinuousClock.Instant, lastKeyDownAt: ContinuousClock.Instant?, canProbe: Bool) -> Step {
+    /// Recording).
+    package mutating func next(now: ContinuousClock.Instant, canProbe: Bool) -> Step {
         if let request = queue.drain() ?? scheduler.pollActivity(now: now) {
             return decide(request, now: now)
         }
         // A visual check runs only when this pass found no trigger at all.
-        if canProbe, probe.isDue(now: now, triggerPending: false, canCapture: scheduler.canCapture(now: now), lastKeyDownAt: lastKeyDownAt) {
+        if canProbe, probe.isDue(now: now, triggerPending: false, canCapture: scheduler.canCapture(now: now), typing: typing.isTyping(now: now)) {
             return .visualCheck
         }
         return .none

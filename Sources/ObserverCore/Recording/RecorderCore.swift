@@ -66,8 +66,6 @@ package struct RecorderCore: Sendable {
     private var text: TextBuffer
     private var scroll = ScrollBuffer()
     private var moves = MouseMoveThrottle()
-    /// The last key-down seen, for the visual check's quiet window.
-    package private(set) var lastKeyDownAt: ContinuousClock.Instant?
 
     package init(
         settings: RecorderSettings = RecorderSettings(), userPaused: Bool = false, systemSuspended: Bool = false,
@@ -115,7 +113,6 @@ package struct RecorderCore: Sendable {
             return scroll.push(tick, now: input.uptime).map(scrollEnded) ?? []
 
         case .keyDown(let keyCode, let characters):
-            lastKeyDownAt = input.uptime
             var outputs: [RecorderOutput] = []
             if settings.captureClipboard, let operation = ClipboardOperation(shortcutKeyCode: keyCode, modifiers: input.modifiers) {
                 outputs.append(.clipboardRequest(operation))

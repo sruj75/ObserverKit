@@ -26,6 +26,9 @@ import os
 /// is read, while `InputDemand.mouseMoves` is off: nothing is queued for them, so they can't push
 /// keys out of the buffer, and turning moves on needs no new tap.
 ///
+/// Every key-down is written to `TypingSignal` before the privacy check, so the visual check waits
+/// while the user types in any app.
+///
 /// The tap needs Input Monitoring. One instance taps once: `start()`, then `stop()`, which ends
 /// `inputs`.
 ///
@@ -48,10 +51,13 @@ package final class InputTap: @unchecked Sendable {
 
     /// `demand` says whether mouse moves are delivered. `focus` returns the current `FocusTracker`
     /// snapshot. Both are read on the tap thread for every event, so they must not block.
-    package init(demand: InputDemandSignal, policy: PrivacyPolicy, focus: @escaping @Sendable () -> FocusSnapshot) {
+    package init(
+        demand: InputDemandSignal, typing: TypingSignal, policy: PrivacyPolicy,
+        focus: @escaping @Sendable () -> FocusSnapshot
+    ) {
         let (stream, continuation) = AsyncStream.makeStream(of: RawInput.self, bufferingPolicy: .bufferingOldest(Self.bufferSize))
         inputs = stream
-        box = TapBox(continuation: continuation, demand: demand, policy: policy, focus: focus)
+        box = TapBox(continuation: continuation, demand: demand, typing: typing, policy: policy, focus: focus)
     }
 
     /// Creates the tap and starts its thread. Returns false when the tap can't be created, which
@@ -155,17 +161,19 @@ package final class InputTap: @unchecked Sendable {
 private final class TapBox: @unchecked Sendable {
     let continuation: AsyncStream<RawInput>.Continuation
     let demand: InputDemandSignal
+    let typing: TypingSignal
     let policy: PrivacyPolicy
     let focus: @Sendable () -> FocusSnapshot
     /// Set on the tap thread before the run loop starts and cleared after it stops.
     var port: CFMachPort?
 
     init(
-        continuation: AsyncStream<RawInput>.Continuation, demand: InputDemandSignal, policy: PrivacyPolicy,
-        focus: @escaping @Sendable () -> FocusSnapshot
+        continuation: AsyncStream<RawInput>.Continuation, demand: InputDemandSignal, typing: TypingSignal,
+        policy: PrivacyPolicy, focus: @escaping @Sendable () -> FocusSnapshot
     ) {
         self.continuation = continuation
         self.demand = demand
+        self.typing = typing
         self.policy = policy
         self.focus = focus
     }
@@ -188,6 +196,7 @@ private func tapCallback(
     case _ where InputTap.moveTypes.contains(type) && !box.demand.current.mouseMoves:
         break
     default:
+        if type == .keyDown { box.typing.keyDown(at: .now) }
         let focus = box.focus()
         let isClick = type == .leftMouseDown || type == .rightMouseDown
         guard isClick || box.policy.allowsFocusEvents(focus.privacyTarget) else { break }

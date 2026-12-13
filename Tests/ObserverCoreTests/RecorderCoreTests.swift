@@ -289,13 +289,6 @@ import Testing
         #expect(recorder.isRecording)
     }
 
-    @Test func lastKeyDownIsTracked() {
-        var recorder = core()
-        #expect(recorder.lastKeyDownAt == nil)
-        _ = recorder.input(key("s", code: 1, ms: 40, modifiers: .command))
-        #expect(recorder.lastKeyDownAt == at(40))
-    }
-
     @Test func quitFlushesTheOpenBurst() {
         var recorder = core()
         _ = recorder.input(key("a", ms: 0))

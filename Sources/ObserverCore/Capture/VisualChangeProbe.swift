@@ -21,14 +21,10 @@ package struct VisualChangeProbe: Sendable {
         lastCheckAt = now
     }
 
-    /// Whether to run a check now. `lastKeyDownAt` is nil when no key has gone down yet.
-    package func isDue(
-        now: ContinuousClock.Instant, triggerPending: Bool, canCapture: Bool,
-        lastKeyDownAt: ContinuousClock.Instant?
-    ) -> Bool {
-        guard !triggerPending, canCapture, now - lastCheckAt >= Self.checkInterval else { return false }
-        guard let lastKeyDownAt else { return true }
-        return now - lastKeyDownAt >= Self.keyboardQuietWindow
+    /// Whether to run a check now. `typing` is `TypingSignal.isTyping`: a key-down within
+    /// `keyboardQuietWindow`.
+    package func isDue(now: ContinuousClock.Instant, triggerPending: Bool, canCapture: Bool, typing: Bool) -> Bool {
+        !triggerPending && canCapture && !typing && now - lastCheckAt >= Self.checkInterval
     }
 
     /// Runs a check against the probe's frame and returns whether the screen changed. Pass nil when

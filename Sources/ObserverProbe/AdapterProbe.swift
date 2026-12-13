@@ -45,7 +45,7 @@ enum AdapterProbe {
 
     static func input() {
         let tracker = FocusTracker(policy: policy)
-        let tap = InputTap(demand: InputDemandSignal(InputDemand(mouseMoves: true)), policy: policy) { [tracker] in tracker.current }
+        let tap = InputTap(demand: InputDemandSignal(InputDemand(mouseMoves: true)), typing: TypingSignal(), policy: policy) { [tracker] in tracker.current }
         retained += [tracker, tap]
         tracker.start()
         log("tap created: \(tap.start())")
@@ -75,7 +75,7 @@ enum AdapterProbe {
 
     static func click() {
         // Clicks pass the tap whatever the focus; they are checked against the app under the pointer.
-        let tap = InputTap(demand: InputDemandSignal(), policy: policy) { .none }
+        let tap = InputTap(demand: InputDemandSignal(), typing: TypingSignal(), policy: policy) { .none }
         let attributor = ClickAttributor(policy: policy)
         retained.append(tap)
         log("tap created: \(tap.start())")

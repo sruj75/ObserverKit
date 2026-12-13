@@ -28,6 +28,8 @@ actor CaptureEngine {
         let writer: EventWriter
         let gate: FrameGate
         let signals: RecordingSignals
+        /// Written by the event tap; holds the visual check back while the user types.
+        let typing: TypingSignal
         /// The latest `FocusTracker` snapshot.
         let focus: @Sendable () -> FocusSnapshot
         /// Tells `SystemState` whether ScreenCaptureKit found displays.
@@ -35,7 +37,7 @@ actor CaptureEngine {
     }
 
     private let deps: Dependencies
-    private var loop = CaptureLoop(now: .now)
+    private var loop: CaptureLoop
     private var task: Task<Void, Never>?
     /// Increments per capture, on a timeout, a closed gate and stop, so an abandoned capture stops.
     private var captureID: UInt64 = 0
@@ -44,13 +46,14 @@ actor CaptureEngine {
 
     init(_ deps: Dependencies) {
         self.deps = deps
+        loop = CaptureLoop(now: .now, typing: deps.typing)
     }
 
     // MARK: Control
 
     func start() {
         guard task == nil else { return }
-        loop = CaptureLoop(now: .now)
+        loop = CaptureLoop(now: .now, typing: deps.typing)
         task = Task { await self.runLoop() }
     }
 
@@ -97,7 +100,7 @@ actor CaptureEngine {
     }
 
     private func pass() async {
-        var step = loop.next(now: .now, lastKeyDownAt: deps.signals.lastKeyDownAt, canProbe: Self.canScreenshot)
+        var step = loop.next(now: .now, canProbe: Self.canScreenshot)
         if step == .visualCheck {
             step = await visualCheck()
         }
