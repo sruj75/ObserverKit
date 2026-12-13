@@ -13,8 +13,11 @@ import os
 /// - `shutdown()` stops input observation (tap, focus observers, clipboard poll, system
 ///   notifications), drains what they already delivered, writes the open typing burst, stops the
 ///   capture loop, and flushes `EventWriter` last.
-/// - `status` is rebuilt whenever something it reports may have changed, and `onStatusChange` is
-///   called on the main actor only when it differs from the last status announced.
+/// - `status` is rebuilt whenever something it reports may have changed: on pause and option
+///   changes, on a permission change, and on every 3 s re-check, which also asks the running
+///   browsers (off the main thread, never prompting) and reads the Screen Recording relaunch flag.
+///   `onStatusChange` is called on the main actor only when it differs from the last status
+///   announced.
 @MainActor
 public final class Observer {
     /// `~/Library/Application Support/NeuroprodObserver`: the folder holding `db.sqlite` and the
@@ -50,6 +53,12 @@ public final class Observer {
     private var started = false
     private var recordingInputs = false
     private var requestingBrowserCheck = false
+    /// The 3 s re-check's browser query is still running; the next tick skips its own.
+    private var periodicBrowserQueryRunning = false
+    /// Browser queries started, and the newest one applied, so a slow query never overwrites a
+    /// newer answer.
+    private var browserQueriesStarted: UInt64 = 0
+    private var browserQueryApplied: UInt64 = 0
     private var stopping = false
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "observer")
@@ -107,7 +116,9 @@ public final class Observer {
     public func start() {
         guard !started, !stopping else { return }
         started = true
+        systemState.onPermissionCheck = { [weak self] in self?.periodicRefresh() }
         systemState.start()
+        Task { await refreshStatus() }
         let engine = engine
         Task { await engine.start() }
         tasks.append(Task { [weak self, systemState] in
@@ -254,9 +265,26 @@ public final class Observer {
         onStatusChange?(status)
     }
 
+    /// The 3 s re-check: the relaunch flag at once, then the browsers.
+    private func periodicRefresh() {
+        guard !stopping else { return }
+        announce()
+        guard !periodicBrowserQueryRunning else { return }
+        periodicBrowserQueryRunning = true
+        Task {
+            await refreshStatus()
+            periodicBrowserQueryRunning = false
+        }
+    }
+
     /// Queries the running browsers off the main thread (never prompting), then announces.
     private func refreshStatus() async {
-        browserCheck = await Self.browserCheck(browserProbe)
+        browserQueriesStarted += 1
+        let query = browserQueriesStarted
+        let state = await Self.browserCheck(browserProbe)
+        guard query > browserQueryApplied else { return }
+        browserQueryApplied = query
+        browserCheck = state
         announce()
     }
 

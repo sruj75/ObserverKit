@@ -36,6 +36,9 @@ package final class SystemState {
     package var permissions: PermissionStatus { reporter.reported }
     private var reporter: PermissionReporter
     package var isSuspended: Bool { locked || screensaverRunning || asleep }
+    /// Called after every 3 s permission re-check, whether or not it changed anything, so the
+    /// observer can refresh what changes without an event (the browser check, the relaunch flag).
+    package var onPermissionCheck: (@MainActor () -> Void)?
 
     private var locked = false
     private var screensaverRunning = false
@@ -87,6 +90,7 @@ package final class SystemState {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.permissionPollInterval)
                 self?.refreshPermissions()
+                self?.onPermissionCheck?()
             }
         })
     }
