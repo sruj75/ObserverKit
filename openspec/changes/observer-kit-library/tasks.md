@@ -32,11 +32,11 @@
   - It derives `InputDemand` (mouse moves; clipboard off, events only, or with content), and the `Recorder` publishes it to an `InputDemandSignal`.
   - `InputTap` always taps mouse moves and drops them in its callback while moves are off.
   - `ClipboardMonitor` is always created and started with the other inputs. While clipboard is off it only advances its watermark. It never reads the pasteboard string while content is off.
-  - Every change the monitor passes over (clipboard off, a refused focus, a focus change during the read, or before `start()`) is skipped in `ClipboardGate`, so no later read records it. `InputDemandSignal` counts off-to-on clipboard switches, and the first poll tick after one passes over the pending change.
+  - Turning clipboard back on reseeds the monitor as a fresh start does: `InputDemandSignal` counts off-to-on switches, and the first poll tick after one moves both the poll watermark and `ClipboardGate` to the current change count. `start()` seeds both the same way.
   - `Observer` reads no recording option.
 
   Verify:
-  - `RecorderCoreTests` cover the demand for each option combination; `ClipboardGateTests` and `InputDemandSignalTests` cover skipped changes and counting switches.
+  - `RecorderCoreTests` cover the demand for each option combination; `ClipboardGateTests` and `InputDemandSignalTests` cover reseeding and counting switches.
   - `grep -n "captureClipboard\|captureMouseMove" Sources/ObserverKit Sources/ObserverMac` shows only the `RecordingOptions` mapping in `ObserverTypes.swift`.
   - By hand with `observer-probe observer`: turning mouse moves on records `move` rows, turning clipboard on records the next copy, and a copy made while clipboard was off is not recorded later.
 - [x] 2.4 Add `TypingSignal`. `InputTap` writes it on every key-down, `CaptureLoop` reads it for the visual check's 6 s quiet window, and `lastKeyDownAt` is gone from `RecorderCore`, `RecordingSignals` and `CaptureLoop.next`. Verify that `TypingSignal` tests cover the quiet window and that the updated `CaptureLoopTests`, `VisualChangeProbeTests` and `RecorderCoreTests` pass.
