@@ -28,7 +28,7 @@
 - [x] 2.2 Move `ObserverSettings` into `ObserverCore`. It loads and saves the pause state and all five recording options, and reads `excludedApps`, from the given defaults, without registering anything in the host's domain. `SystemState` keeps its `askedPermission.*` keys in the same defaults. `setPaused(_:)` and `setRecordingOptions(_:)` persist the change, apply it without a restart and announce the new status. Verify:
   - with interface tests: the option defaults; pause and options survive a new observer; each change calls `onStatusChange` exactly once;
   - with `ObserverSettingsTests`: an `excludedApps` value in the suite replaces the built-in list. The door can't observe the list without `start()`.
-- [ ] 2.3 Make `RecorderCore` the only place that decides about the recording options:
+- [x] 2.3 Make `RecorderCore` the only place that decides about the recording options:
   - It derives `InputDemand` (mouse moves; clipboard off, events only, or with content), and the `Recorder` publishes it to an `InputDemandSignal`.
   - `InputTap` always taps mouse moves and drops them in its callback while moves are off.
   - `ClipboardMonitor` is always created and started with the other inputs. While clipboard is off it only advances its watermark. It never reads the pasteboard string while content is off.
