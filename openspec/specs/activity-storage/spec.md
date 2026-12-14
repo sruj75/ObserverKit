@@ -10,7 +10,7 @@ Defines the local on-disk data model for observed activity — the SQLite tables
 The system SHALL store its database at `~/Library/Application Support/NeuroprodObserver/db.sqlite` and screenshots under `~/Library/Application Support/NeuroprodObserver/snapshots/YYYY-MM-DD/`, named by the capture's UTC date, creating directories as needed.
 
 #### Scenario: First launch
-- **WHEN** the app launches for the first time
+- **WHEN** a host app creates an observer for the first time
 - **THEN** the data directory and an initialized database exist at that location
 
 ### Requirement: frames table
@@ -49,25 +49,18 @@ An event's `frame_id` SHALL be set only while it is null, and only to a frame wi
 - **THEN** the click's `frame_id` stays null
 
 ### Requirement: Versioned migrations
-Schema changes SHALL be applied by ordered, named migrations recorded in the database, so an existing database upgrades in place on launch without data loss.
+Schema changes SHALL be applied by ordered, named migrations recorded in the database, so an existing database upgrades in place when an observer is created, without data loss.
 
 #### Scenario: Relaunch with existing data
-- **WHEN** the app is relaunched with an existing database
+- **WHEN** a host app creates an observer on an existing database
 - **THEN** existing rows are preserved and no migration runs twice
 
 ### Requirement: Batched durable writes
-UI events SHALL be written within 1 second of the oldest unwritten event, or as soon as 100 are unwritten, with at most 100 events per transaction. The database SHALL use write-ahead logging. Buffered events SHALL be flushed on normal quit.
+UI events SHALL be written within 1 second of the oldest unwritten event, or as soon as 100 are unwritten, with at most 100 events per transaction. The database SHALL use write-ahead logging. Buffered events SHALL be flushed when the observer shuts down.
 
 #### Scenario: Quit with pending events
-- **WHEN** the user clicks twice and quits within 500 ms
-- **THEN** both `click` rows are in the database after quit
-
-### Requirement: Readable while recording
-Other processes (for example the `sqlite3` CLI) SHALL be able to read the database while the app is recording.
-
-#### Scenario: Querying live
-- **WHEN** the user runs `sqlite3 db.sqlite "select count(*) from ui_events"` while recording
-- **THEN** the query succeeds and returns the current count
+- **WHEN** the user clicks twice and the host app shuts the observer down within 500 ms
+- **THEN** both clicks are in the database after shutdown
 
 ### Requirement: Orphan-free snapshots
 A screenshot file SHALL be written only for a frame that is stored. If storing the frame row fails, its screenshot file SHALL be removed.
@@ -75,3 +68,17 @@ A screenshot file SHALL be written only for a frame that is stored. If storing t
 #### Scenario: Database write failure
 - **WHEN** inserting a frame row fails after its JPEG was written
 - **THEN** the JPEG file is deleted
+
+### Requirement: Tables are internal
+The `frames`, `ui_events` and `frames_fts` tables, their columns, indexes and triggers SHALL be internal to ObserverKit and MAY change in any release. Code outside ObserverKit SHALL read recorded activity only through the views defined by the `activity-views` capability.
+
+#### Scenario: Internal column renamed
+- **WHEN** a later migration renames an internal `ui_events` column
+- **THEN** no supported reader breaks, because `activity_events` keeps its columns
+
+### Requirement: Migrations keep the views
+Any migration that changes `frames`, `ui_events` or `frames_fts` SHALL recreate the views in the same migration, so that each view keeps every column it had, in the same position and with the same meaning.
+
+#### Scenario: Adding a frames column
+- **WHEN** a migration adds a column to `frames`
+- **THEN** after it runs, `PRAGMA table_info(activity_frames)` lists the same columns as before, in the same order

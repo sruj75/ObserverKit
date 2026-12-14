@@ -155,8 +155,12 @@ The system SHALL stop recording while the screen is locked, the screensaver is r
 - **THEN** no frames with trigger "idle" are stored during those 10 minutes
 
 ### Requirement: Observer excludes itself
-The system SHALL never record `click` events targeting its own process, and SHALL never capture its own UI into frames.
+The system SHALL never record `click` events targeting the host app process that runs ObserverKit, and SHALL never capture the host app's UI into frames.
 
 #### Scenario: Opening the observer menu
-- **WHEN** the user clicks the observer's menu bar item
-- **THEN** no `click` event names Neuroprod Observer
+- **WHEN** the user clicks the host app's menu bar item or a button in its window
+- **THEN** no `click` event names the host app
+
+#### Scenario: Host app window on screen
+- **WHEN** a frame is captured while a host app window is visible on that display
+- **THEN** the screenshot does not show the host app's window
