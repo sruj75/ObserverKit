@@ -51,11 +51,10 @@ Current state that shapes the approach:
 ```
 Package.swift            package "ObserverKit"; products: library ObserverKit, executable observer-probe
 Sources/
-  ObserverCore/          unchanged role; every `public` becomes `package`
+  ObserverCore/          unchanged role; every `public` becomes `package`; + ObserverSettings (pure)
   ObserverMac/           unchanged role; every `public` becomes `package`
   ObserverKit/           the door (Observer, ObserverStatus, Permission, PermissionState, RecordingOptions)
-                         + the actors moved from the executable: Recorder, CaptureEngine, RecordingSignals,
-                           ObserverSettings
+                         + the actors moved from the executable: Recorder, CaptureEngine, RecordingSignals
   ObserverProbe/         `observer-probe` executable (today's AdapterProbe)
 Tests/
   ObserverCoreTests/     as today (`@testable import ObserverCore`), minus MenuStatusTests and todayCounts
@@ -106,7 +105,8 @@ public struct ObserverStatus: Sendable, Equatable {
 
 ### 3. Status: one refresh, every 3 s
 
-- `SystemState`'s 3 s re-check also refreshes the browser-check state and `screenRecordingNeedsRelaunch`. It builds one `ObserverStatus`, and the observer announces it if it differs from the last one.
+- `SystemState`'s 3 s re-check also refreshes the browser-check state and `screenRecordingNeedsRelaunch`: it calls the observer back after each check. The status is a pure `ObserverState` in `ObserverCore`, and `StatusAnnouncer` announces it only if it differs from the last one.
+  - A sequence number keeps a slow browser query from overwriting a newer answer.
   - The browser query runs off the main thread.
   - It doesn't ask for permission, and it caches grants through `AutomationPermissionCache`.
 - Pause and option changes build and announce the status at once.
@@ -124,13 +124,14 @@ package struct InputDemand: Sendable, Equatable {
 ```
 
 - `Recorder.setOptions` replaces `core.settings`. It then publishes `core.inputDemand` to a lock-backed `InputDemandSignal` (in `ObserverCore`) that `InputTap` and `ClipboardMonitor` read on each event.
-- Neither `ObserverPipeline` (now `Observer`) nor any adapter reads an option. `ObserverSettings` loads and saves all five options plus pause.
+- Neither `ObserverPipeline` (now `Observer`) nor any adapter reads an option. `ObserverSettings` loads and saves all five options plus pause in the given defaults, and registers nothing in the host's domain.
 - **The tap always taps moves and drops them in its callback when `mouseMoves` is off.**
   - The callback is cheap, and nothing is yielded into the input stream when moves are off.
   - Moves off is the default, so a flood of moves can't push keys out of the stream's 1024-event buffer.
   - Rejected: recreating the tap when the option flips, because input arriving during the restart would be lost. Also rejected: always yielding moves and letting the core drop them, because moves could fill the buffer.
 - **The clipboard monitor always exists and starts with the other inputs.**
   - With `.off` it only advances its watermark on the poll, so turning clipboard on later doesn't report a change made while it was off.
+  - A change it passes over (off, a refused focus, a focus change during the read) is also skipped in `ClipboardGate`, or a Cmd+C that writes nothing would read it later with its old change count. `InputDemandSignal` counts off-to-on switches, so the first tick after one passes over the pending change even when the off period was shorter than a tick (fails closed).
   - With `.eventsOnly` it never reads the pasteboard string. The current privacy property is kept: content that isn't recorded is never read.
   - `RecorderCore` still emits Cmd+C/X/V read requests only when clipboard is on.
 - Why: one decision point for each option is what fix #2 asks for, and runtime toggling for the "what to record" screen needs the same mechanism.
