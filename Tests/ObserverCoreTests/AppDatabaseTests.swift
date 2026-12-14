@@ -23,6 +23,19 @@ import Testing
         "element_description", "element_bounds", "element_ancestors", "frame_id",
     ]
 
+    /// The public views' columns, frozen: a later version may only append to these lists.
+    static let activityEventColumns = [
+        "id", "occurred_at", "kind", "app_name", "window_title", "browser_url", "text", "clipboard_action",
+        "mouse_button", "click_count", "x", "y", "scroll_dx", "scroll_dy", "key_code", "modifiers",
+        "element_role", "element_name", "element_value", "element_description", "element_bounds",
+        "element_ancestors", "frame_id", "recording_session_id",
+    ]
+    static let activityFrameColumns = [
+        "id", "captured_at", "app_name", "window_title", "browser_url", "screen_text", "text_source",
+        "screenshot_path", "trigger",
+    ]
+    static let activityFrameSearchColumns = ["frame_id", "screen_text", "rank"]
+
     private func columns(_ table: String, in database: AppDatabase) throws -> [String] {
         try database.read { db in
             try Row.fetchAll(db, sql: "PRAGMA table_info(\(table))").map { $0["name"] as String }
@@ -53,13 +66,31 @@ import Testing
         let database = try AppDatabase(path: temp.databasePath)
         #expect(try database.int("SELECT COUNT(*) FROM ui_events") == 1)
         let applied = try database.read { try AppDatabase.migrator.appliedIdentifiers($0) }
-        #expect(applied == ["v1_frames", "v1_ui_events"])
-        #expect(try database.int("SELECT COUNT(*) FROM grdb_migrations") == 2)
+        #expect(applied == ["v1_frames", "v1_ui_events", "v2_activity_views"])
+        #expect(try database.int("SELECT COUNT(*) FROM grdb_migrations") == 3)
+    }
+
+    @Test func aVersionOneDatabaseGainsTheViewsAndKeepsItsRows() throws {
+        let temp = try TempDirectory()
+        do {
+            let pool = try DatabasePool(path: temp.databasePath)
+            try AppDatabase.migrator.migrate(pool, upTo: "v1_ui_events")
+            try pool.write { try $0.execute(sql: "INSERT INTO ui_events (timestamp, event_type) VALUES ('2026-12-05T10:00:00.000Z', 'click')") }
+        }
+        let database = try AppDatabase(path: temp.databasePath)
+        #expect(try database.int("SELECT COUNT(*) FROM activity_events WHERE kind = 'click'") == 1)
+        #expect(try columns("activity_frames", in: database) == Self.activityFrameColumns)
     }
 
     @Test func tablesHaveTheSpecColumns() throws {
         #expect(try columns("frames", in: database) == Self.frameColumns)
         #expect(try columns("ui_events", in: database) == Self.uiEventColumns)
+    }
+
+    @Test func viewsHaveTheFrozenColumns() throws {
+        #expect(try columns("activity_events", in: database) == Self.activityEventColumns)
+        #expect(try columns("activity_frames", in: database) == Self.activityFrameColumns)
+        #expect(try columns("activity_frame_search", in: database) == Self.activityFrameSearchColumns)
     }
 
     @Test func tablesHaveTheSpecIndexes() throws {

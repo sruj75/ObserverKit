@@ -51,7 +51,7 @@ macOS grants these to the host app, not to the library.
 | `Permission` | Used for | Without it | `requestPermission` |
 |---|---|---|---|
 | `accessibility` | app and window focus, click targets, window text | Nothing is recorded: no events and no frames. | The macOS prompt the first time, then the System Settings pane. |
-| `inputMonitoring` | clicks, typing, keys, scrolls, mouse moves | Only focus and clipboard events, and every `clipboard` row comes from the 750 ms pasteboard poll (operation `p`), since Cmd+C/X/V aren't seen. macOS also lets an Accessibility-trusted app listen to input, so it reads granted once the event tap can be created. | The same. |
+| `inputMonitoring` | clicks, typing, keys, scrolls, mouse moves | Only focus and clipboard events, and every `clipboard` row comes from the 750 ms pasteboard poll (`clipboard_action` `changed`), since Cmd+C/X/V aren't seen. macOS also lets an Accessibility-trusted app listen to input, so it reads granted once the event tap can be created. | The same. |
 | `screenRecording` | screenshots and OCR | Frames are stored with window text only: no screenshot, no OCR, and no `visual_change` frames. `needsRelaunch` means macOS granted it but it takes effect only after the host app relaunches. | The same. |
 | `browserCheck` | asking Chrome-based browsers which of their windows are incognito | Private windows are still found by their title and `AXIdentifier`. `unavailable` while no Chrome-based browser is running. | Asks macOS for Automation permission for each running Chrome-based browser that hasn't granted it. A browser denied earlier shows no prompt, so the Automation pane opens. The observer never asks for Automation at any other time. |
 
@@ -95,44 +95,106 @@ Run from a terminal, macOS asks permissions for the terminal app, and settings g
   snapshots/YYYY-MM-DD/<epoch_ms>_m<display>.jpg   a JPEG per frame with a screenshot, by UTC day
 ```
 
-The database can be read with `sqlite3` while the observer records. Timestamps are UTC text such as `2026-12-05T10:00:00.123Z`, so string comparison sorts by time.
+Read the data through three SQL views: `activity_events`, `activity_frames` and `activity_frame_search`. They exist in every database an observer has opened. The tables behind them (`frames`, `ui_events`, `frames_fts`) are private and may change in any release.
 
-### Schema
+- **Read-only.** Only ObserverKit writes `db.sqlite`. Other processes open it read-only, for example `sqlite3 -readonly`, and can query while the observer records.
+- **Views only gain columns.** A later version may add columns at the end of a view. It never renames, removes, reorders or changes the meaning of one. Select columns by name.
+- **Timestamps** are UTC ISO-8601 text with milliseconds, such as `2026-12-05T10:00:00.123Z`, so comparing them as strings orders them by time.
 
-- **`frames`**: one row per captured moment of the focused window: `timestamp`, `device_name` (`monitor_<id>`), `app_name`, `window_name`, `browser_url`, `capture_trigger` (`app_switch`, `window_focus`, `click`, `typing_pause`, `scroll_stop`, `key_press`, `clipboard`, `visual_change`, `idle`, `manual`), `accessibility_text` (window text from Accessibility), `full_text` (the searchable text), `text_source` (`accessibility`, `ocr`, `hybrid`, or null when there is no text), `focused`, `snapshot_path` (null without Screen Recording), `content_hash`.
-- **`frames_fts`**: an FTS5 index over `full_text`, `app_name`, `window_name` and `browser_url`, kept in sync by triggers.
-- **`ui_events`**: one row per event: `timestamp`, `session_id` (new on each launch and whenever recording resumes after a pause, lock or sleep), `relative_ms`, `event_type` (`click`, `move`, `scroll`, `key`, `text`, `app_switch`, `window_focus`, `clipboard`), position and deltas, `button`, `click_count`, `key_code`, `modifiers` (bitmask: 1 shift, 2 ctrl, 4 option, 8 cmd, 16 caps lock, 32 fn; for clipboard the operation `c`, `x`, `v` or `p` as ASCII), `text_content`, `text_length`, `app_name`, `app_pid`, `window_title`, `browser_url`, the element (`element_role`, `element_name`, `element_value`, `element_description`, `element_bounds` and `element_ancestors` as JSON), and `frame_id`, the frame captured for the event.
+### `activity_events`
+
+One row per event.
+
+| Column | Meaning | Null |
+|---|---|---|
+| `id` | Increases in the order rows are written; never changes. | never |
+| `occurred_at` | When the event happened. A typing burst carries its first keystroke's time, so this order can differ from `id` order. | never |
+| `kind` | `click`, `move`, `scroll`, `key`, `text`, `app_switch`, `window_focus` or `clipboard`. | never |
+| `app_name` | The app the event belongs to. For `app_switch`, the app switched to. | when unknown |
+| `window_title` | Its window's title, cut to 200 bytes on `click` and `window_focus`. | on `app_switch`, and when unknown |
+| `browser_url` | The URL of the browser window clicked in. Other events get theirs from the linked frame. | except on clicks in a browser |
+| `text` | A `text` event's typed text, or a `clipboard` event's content (at most 1000 bytes). PII is redacted in both. | on other kinds, and on `clipboard` while `clipboardContent` is off |
+| `clipboard_action` | `copy`, `cut`, `paste` (Cmd+C, X, V) or `changed` (a pasteboard change from no recognised shortcut). | except on `clipboard` |
+| `mouse_button` | `left` or `right`. | except on `click` |
+| `click_count` | 1 for a single click, 2 for a double click, and so on. | except on `click` |
+| `x`, `y` | Screen position in points, global display coordinates with the origin at the top left of the main display. For `scroll`, where the gesture started. | except on `click`, `move` and `scroll` |
+| `scroll_dx`, `scroll_dy` | The gesture's summed wheel deltas, in lines, as macOS reports them. | except on `scroll` |
+| `key_code` | The macOS virtual key code. | except on `key` |
+| `modifiers` | Bitmask: 1 shift, 2 control, 4 option, 8 command, 16 caps lock, 32 fn. | except on `click` and `key` |
+| `element_role` | The Accessibility role (`AXButton`, `AXTextField`, ...) of the clicked element, or of the focused element on `app_switch` and `window_focus`. | when none was resolved |
+| `element_name` | Its title, at most 200 bytes. `[password field]` for a password field. | when it has none |
+| `element_value` | Its value with PII redacted, at most 500 bytes for clicks and 1000 for focus events. Never set for a password field. | when it has none |
+| `element_description` | Its description, at most 200 bytes. | when it has none |
+| `element_bounds` | JSON `{"height","width","x","y"}` in screen points. | when unknown |
+| `element_ancestors` | JSON array of `{"role","name"}` for its containers, outermost first, at most 12. `name` may be missing. | when it has none |
+| `frame_id` | The `activity_frames.id` showing the screen for this event: the frame captured for it, or, when the screen hadn't changed, the last stored frame. Only a frame of the same app and window title is linked, so `app_switch` rows are never linked. Filled in at most once, then never changes. | until a frame is linked, and when none is |
+| `recording_session_id` | A UUID shared by every event of one recording session. A new session starts whenever an observer starts and whenever recording resumes after a pause, a screen lock, the screensaver or sleep. | never |
+
+### `activity_frames`
+
+One row per captured moment of the focused window. A frame row never changes after it appears.
+
+| Column | Meaning | Null |
+|---|---|---|
+| `id` | Increases in the order rows are written; never changes. | never |
+| `captured_at` | When the frame was captured. | never |
+| `app_name`, `window_title`, `browser_url` | The focused app, its window's title, and the browser window's URL. | when unknown, or not a browser |
+| `screen_text` | The window's text, from Accessibility, OCR or both. | when none was read |
+| `text_source` | Where `screen_text` came from: `accessibility`, `ocr` or `hybrid` (both). | when there is no text |
+| `screenshot_path` | Absolute path of the frame's JPEG. | when no screenshot was stored, as without Screen Recording |
+| `trigger` | Why it was captured: `app_switch`, `window_focus`, `click`, `typing_pause`, `scroll_stop`, `key_press`, `clipboard`, `visual_change`, `idle` or `manual`. | never |
+
+### `activity_frame_search`
+
+Full-text search over frames' `screen_text`: `frame_id`, `screen_text` and `rank`. Filter with `screen_text MATCH :query` ([FTS5 query syntax](https://sqlite.org/fts5.html#full_text_query_syntax)); a lower `rank` is a better match. Frames without screen text are not in it. Join `activity_frames` on `frame_id` for the rest of the frame, and filter app, title or URL there.
+
+### When rows appear
+
+- An event appears within about 1 s of being complete.
+- A typing burst is complete once 300 ms pass without a keystroke, or when the app or window changes.
+- A scroll gesture is complete after a 400 ms gap or 1 s of scrolling.
+- A frame appears when it is stored. Events get their `frame_id` when their frame is stored, or shortly after when they are linked to an earlier, unchanged frame.
+
+To follow new rows, poll by `id`: keep the highest `id` you have read and query `WHERE id > :last ORDER BY id`. Polling by `occurred_at` would miss a typing burst stamped before rows you already read.
 
 ### Example queries
 
 ```sh
 DB=~/Library/Application\ Support/NeuroprodObserver/db.sqlite
 
-# Events since local midnight, by type
-sqlite3 "$DB" "SELECT event_type, COUNT(*) FROM ui_events
-  WHERE timestamp >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', 'localtime', 'start of day', 'utc')
-  GROUP BY event_type ORDER BY 2 DESC;"
+# Events since local midnight, by kind
+sqlite3 -readonly "$DB" "SELECT kind, COUNT(*) FROM activity_events
+  WHERE occurred_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', 'localtime', 'start of day', 'utc')
+  GROUP BY kind ORDER BY 2 DESC;"
 
 # Recent typing
-sqlite3 "$DB" "SELECT timestamp, app_name, window_title, text_content FROM ui_events
-  WHERE event_type = 'text' ORDER BY id DESC LIMIT 20;"
+sqlite3 -readonly "$DB" "SELECT occurred_at, app_name, window_title, text FROM activity_events
+  WHERE kind = 'text' ORDER BY id DESC LIMIT 20;"
 
 # Recent clicks with the element and its ancestors
-sqlite3 "$DB" "SELECT timestamp, app_name, element_role, element_name, element_ancestors FROM ui_events
-  WHERE event_type = 'click' ORDER BY id DESC LIMIT 20;"
+sqlite3 -readonly "$DB" "SELECT occurred_at, app_name, mouse_button, element_role, element_name, element_ancestors
+  FROM activity_events WHERE kind = 'click' ORDER BY id DESC LIMIT 20;"
+
+# Recent copies and pastes
+sqlite3 -readonly "$DB" "SELECT occurred_at, app_name, clipboard_action, text FROM activity_events
+  WHERE kind = 'clipboard' ORDER BY id DESC LIMIT 20;"
 
 # Recent frames
-sqlite3 "$DB" "SELECT timestamp, app_name, window_name, capture_trigger, text_source, snapshot_path FROM frames
-  ORDER BY id DESC LIMIT 20;"
+sqlite3 -readonly "$DB" "SELECT captured_at, app_name, window_title, \"trigger\", text_source, screenshot_path
+  FROM activity_frames ORDER BY id DESC LIMIT 20;"
 
-# Full-text search over frames
-sqlite3 "$DB" "SELECT f.timestamp, f.app_name, f.window_name FROM frames_fts
-  JOIN frames f ON f.id = frames_fts.rowid
-  WHERE frames_fts MATCH 'invoice' ORDER BY f.timestamp DESC LIMIT 20;"
+# Full-text search over frames, best match first
+sqlite3 -readonly "$DB" "SELECT f.captured_at, f.app_name, f.window_title FROM activity_frame_search s
+  JOIN activity_frames f ON f.id = s.frame_id
+  WHERE s.screen_text MATCH 'invoice' ORDER BY s.rank LIMIT 20;"
 
 # Events with the frame captured for them
-sqlite3 "$DB" "SELECT e.timestamp, e.event_type, e.app_name, f.capture_trigger, f.snapshot_path FROM ui_events e
-  JOIN frames f ON f.id = e.frame_id ORDER BY e.id DESC LIMIT 20;"
+sqlite3 -readonly "$DB" "SELECT e.occurred_at, e.kind, e.app_name, f.\"trigger\", f.screenshot_path
+  FROM activity_events e JOIN activity_frames f ON f.id = e.frame_id ORDER BY e.id DESC LIMIT 20;"
+
+# Events written after the last one you read (here 1000)
+sqlite3 -readonly "$DB" "SELECT id, occurred_at, kind, app_name FROM activity_events
+  WHERE id > 1000 ORDER BY id;"
 ```
 
 ## Privacy
