@@ -45,8 +45,82 @@ package final class AppDatabase: Sendable {
         migrator.registerMigration("v1_ui_events") { db in
             try db.execute(sql: uiEventsSchema)
         }
+        migrator.registerMigration("v2_activity_views") { db in
+            try createActivityViews(db)
+        }
         return migrator
     }
+
+    /// Drops and recreates the public views `activity_events`, `activity_frames` and
+    /// `activity_frame_search` from their one definition. A migration that changes `frames`,
+    /// `ui_events` or `frames_fts` must call this, after its table changes, so every view keeps its
+    /// columns in the same order with the same meaning. Views only gain columns, appended at the end.
+    static func createActivityViews(_ db: Database) throws {
+        try db.execute(sql: activityViewsSchema)
+    }
+
+    /// The public data contract. The views translate internal encodings: clipboard operations stored
+    /// as ASCII codes in `modifiers`, `button` 0/1, and `text_content` reused for the app name or
+    /// window title of `app_switch` and `window_focus` rows.
+    ///
+    /// `activity_frame_search` selects from `frames_fts` alone, so SQLite flattens it into the
+    /// reader's query and `screen_text MATCH :q` uses the full-text index. A scan without MATCH
+    /// reads the external content, every `frames` row, so the `WHERE` keeps frames without text out.
+    private static let activityViewsSchema = """
+        DROP VIEW IF EXISTS activity_events;
+        DROP VIEW IF EXISTS activity_frames;
+        DROP VIEW IF EXISTS activity_frame_search;
+
+        CREATE VIEW activity_events AS SELECT
+            id,
+            timestamp AS occurred_at,
+            event_type AS kind,
+            app_name,
+            window_title,
+            browser_url,
+            CASE WHEN event_type IN ('text', 'clipboard') THEN text_content END AS text,
+            CASE WHEN event_type = 'clipboard' THEN CASE modifiers
+                WHEN 99 THEN 'copy' WHEN 120 THEN 'cut' WHEN 118 THEN 'paste' WHEN 112 THEN 'changed'
+            END END AS clipboard_action,
+            CASE WHEN event_type = 'click' THEN CASE button
+                WHEN 0 THEN 'left' WHEN 1 THEN 'right'
+            END END AS mouse_button,
+            click_count,
+            x,
+            y,
+            delta_x AS scroll_dx,
+            delta_y AS scroll_dy,
+            key_code,
+            CASE WHEN event_type IN ('click', 'key') THEN modifiers END AS modifiers,
+            element_role,
+            element_name,
+            element_value,
+            element_description,
+            element_bounds,
+            element_ancestors,
+            frame_id,
+            session_id AS recording_session_id
+        FROM ui_events;
+
+        CREATE VIEW activity_frames AS SELECT
+            id,
+            timestamp AS captured_at,
+            app_name,
+            window_name AS window_title,
+            browser_url,
+            NULLIF(full_text, '') AS screen_text,
+            text_source,
+            snapshot_path AS screenshot_path,
+            capture_trigger AS "trigger"
+        FROM frames;
+
+        CREATE VIEW activity_frame_search AS SELECT
+            rowid AS frame_id,
+            full_text AS screen_text,
+            rank
+        FROM frames_fts
+        WHERE full_text != '';
+        """
 
     /// `frames` and its indexes, plus the `frames_fts` full-text index that triggers keep in sync.
     private static let framesSchema = """

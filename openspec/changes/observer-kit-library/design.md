@@ -156,7 +156,7 @@ package struct InputDemand: Sendable, Equatable {
 
 ### 7. Views: one migration, plain SQL
 
-Migration `v2_activity_views` creates the three views. The full definitions live in one place, `ActivityViews.sql` (a static string in `AppDatabase`). Any later migration that touches `frames` or `ui_events` drops and recreates the views from it.
+Migration `v2_activity_views` creates the three views. The full definitions live in one place, `AppDatabase.createActivityViews(_:)`, which runs one private SQL string that drops and recreates all three views. Any later migration that touches `frames` or `ui_events` calls it.
 
 ```sql
 CREATE VIEW activity_events AS SELECT
@@ -178,7 +178,8 @@ CREATE VIEW activity_frames AS SELECT
 FROM frames;
 
 CREATE VIEW activity_frame_search AS
-  SELECT rowid AS frame_id, full_text AS screen_text, rank FROM frames_fts;
+  SELECT rowid AS frame_id, full_text AS screen_text, rank FROM frames_fts
+  WHERE full_text != '';
 ```
 
 - **Translate in the view, store as today.**
@@ -188,6 +189,7 @@ CREATE VIEW activity_frame_search AS
 - **The search view is a single-table select over `frames_fts`.**
   - SQLite flattens it into the outer query, so `s.screen_text MATCH :q` becomes a column filter on `full_text` and uses the FTS index.
   - Checked with sqlite3 3.51: the query plan shows `SCAN frames_fts VIRTUAL TABLE INDEX 32:M0`, `rank` orders correctly, and the query works on a `-readonly` connection.
+  - `frames_fts` uses external content, so a scan without MATCH reads every `frames` row, text or not. `WHERE full_text != ''` keeps frames without text out. The view still flattens, MATCH still uses the index, and `rank` is unchanged.
   - A view that joined `frames` would not be flattened, and MATCH on it fails. So readers join `activity_frames` themselves, as in the spec's scenario.
   - Through the view, search covers screen text only. App name, title and URL are filtered with ordinary `WHERE` clauses on `activity_frames`.
   - `bm25()`, `highlight()` and `snippet()` need the FTS table itself and aren't part of the contract.

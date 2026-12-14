@@ -61,11 +61,11 @@
 
 ## 3. Data views
 
-- [ ] 3.1 Add migration `v2_activity_views`. It creates `activity_events`, `activity_frames` and `activity_frame_search` from one shared definition that later migrations reuse to rebuild them. Verify:
+- [x] 3.1 Add migration `v2_activity_views`. It creates `activity_events`, `activity_frames` and `activity_frame_search` from one shared definition that later migrations reuse to rebuild them. Verify:
   - `AppDatabaseTests` list the three applied migrations;
   - each view's `PRAGMA table_info` matches a column list frozen in the test;
   - reopening a database keeps its rows and runs no migration twice.
-- [ ] 3.2 Test the views' values with rows written through `EventWriter`, and verify each case below:
+- [x] 3.2 Test the views' values with rows written through `EventWriter`, and verify each case below:
   - every `kind`, with `text` null for `app_switch` and `window_focus`;
   - `clipboard_action` `copy`, `cut`, `paste` and `changed`, and clipboard `text` null when content is off;
   - `mouse_button` `left` and `right`;
@@ -75,8 +75,8 @@
   - `frame_id` null until its frame is stored and unchanged afterwards;
   - `id` order across a typing burst stamped before earlier rows;
   - `activity_frame_search`: MATCH with `rank` ordering, the query plan using the FTS index, and no rows for frames without text.
-- [ ] 3.3 Add interface tests that open the observer's `db.sqlite` read-only through the system `SQLite3` module. Verify that the three views' `PRAGMA table_info` columns match the spec in order, and that the spec's search query runs on the read-only connection.
-- [ ] 3.4 Rewrite the README's Data section around the views:
+- [x] 3.3 Add interface tests that open the observer's `db.sqlite` read-only through the system `SQLite3` module. Verify that the three views' `PRAGMA table_info` columns match the spec in order, and that the spec's search query runs on the read-only connection.
+- [x] 3.4 Rewrite the README's Data section around the views:
   - every column's meaning, whether it can be null, and its format;
   - how soon rows appear: events within about 1 s, typing bursts after 300 ms without a keystroke, scroll gestures after a 400 ms gap or 1 s of scrolling;
   - polling by `id`;
