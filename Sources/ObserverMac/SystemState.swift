@@ -36,6 +36,9 @@ package final class SystemState {
     package var permissions: PermissionStatus { reporter.reported }
     private var reporter: PermissionReporter
     package var isSuspended: Bool { locked || screensaverRunning || asleep }
+    /// Called after every 3 s permission re-check, whether or not it changed anything, so the
+    /// observer can refresh what changes without an event (the browser check, the relaunch flag).
+    package var onPermissionCheck: (@MainActor () -> Void)?
 
     private var locked = false
     private var screensaverRunning = false
@@ -47,13 +50,16 @@ package final class SystemState {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var tasks: [Task<Void, Never>] = []
     private var displayCallbackRegistered = false
+    /// Remembers which permissions were asked for, so a second request opens System Settings.
+    private let defaults: UserDefaults
 
     /// Safety-net poll for missed lock notifications.
     package static let lockPollInterval: Duration = .seconds(5)
     package static let permissionPollInterval: Duration = .seconds(3)
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "system-state")
 
-    package init() {
+    package init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         (events, continuation) = AsyncStream.makeStream(of: SystemEvent.self)
         reporter = PermissionReporter(initial: Self.currentPermissions(inputTapCreated: nil, screenEnumerationEmpty: false))
         locked = Self.sessionIsLocked()
@@ -84,6 +90,7 @@ package final class SystemState {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.permissionPollInterval)
                 self?.refreshPermissions()
+                self?.onPermissionCheck?()
             }
         })
     }
@@ -146,8 +153,8 @@ package final class SystemState {
     /// when it was already asked.
     package func request(_ permission: Permission) {
         let key = "askedPermission.\(permission.rawValue)"
-        let asked = UserDefaults.standard.bool(forKey: key)
-        UserDefaults.standard.set(true, forKey: key)
+        let asked = defaults.bool(forKey: key)
+        defaults.set(true, forKey: key)
         guard !asked else {
             NSWorkspace.shared.open(permission.settingsURL)
             return

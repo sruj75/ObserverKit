@@ -36,6 +36,11 @@ let package = Package(
             name: "ObserverCoreTests",
             dependencies: ["ObserverCore"]
         ),
+        // Interface tests: only the public door (`import ObserverKit`, never @testable).
+        .testTarget(
+            name: "ObserverKitTests",
+            dependencies: ["ObserverKit"]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

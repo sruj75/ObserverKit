@@ -16,40 +16,41 @@
 
 ## 2. Control door
 
-- [ ] 2.1 Rename `ObserverPipeline` to the public `Observer` class with `init(dataDirectory:defaults:)`, `start()`, `shutdown()`, `status`, `onStatusChange`, `setPaused(_:)`, `setRecordingOptions(_:)`, `requestPermission(_:)` and `Observer.dataDirectory`.
+- [x] 2.1 Rename `ObserverPipeline` to the public `Observer` class with `init(dataDirectory:defaults:)`, `start()`, `shutdown()`, `status`, `onStatusChange`, `setPaused(_:)`, `setRecordingOptions(_:)`, `requestPermission(_:)` and `Observer.dataDirectory`.
   - Add the public `RecordingOptions`, `Permission`, `PermissionState` and `ObserverStatus` types, mapped to the inner types.
   - The database, the snapshots and the settings use the given directory and defaults.
   - `start()` does nothing after its first call, and `shutdown()` does nothing after its first call.
   - Add an `ObserverKitTests` target that uses plain `import ObserverKit`, a temporary directory and a fresh `UserDefaults` suite, and never calls `start()`.
   - `observer-probe observer` drives the observer only through the door: it prints `status` and calls `setPaused(_:)`, `setRecordingOptions(_:)` and `requestPermission(_:)`, with no status or browser-check logic of its own.
+  - Remove the `package enum ObserverCore` and `ObserverMac` namespaces: they hide the module names, so `ObserverCore.Permission` can't be written.
 
   Verify with interface tests for these scenarios: creating with no permissions succeeds, an unwritable directory throws, shutting down twice returns at once, and `Observer.dataDirectory` is readable before any observer exists.
-- [ ] 2.2 Make `ObserverSettings` load and save the pause state and all five recording options, and read `excludedApps` from the given defaults. `setPaused(_:)` and `setRecordingOptions(_:)` persist the change, apply it without a restart and announce the new status. Verify with interface tests:
-  - the option defaults;
-  - pause and options survive a new observer;
-  - each change calls `onStatusChange` exactly once;
-  - an `excludedApps` value in the suite replaces the built-in list.
-- [ ] 2.3 Make `RecorderCore` the only place that decides about the recording options:
+- [x] 2.2 Move `ObserverSettings` into `ObserverCore`. It loads and saves the pause state and all five recording options, and reads `excludedApps`, from the given defaults, without registering anything in the host's domain. `SystemState` keeps its `askedPermission.*` keys in the same defaults. `setPaused(_:)` and `setRecordingOptions(_:)` persist the change, apply it without a restart and announce the new status. Verify:
+  - with interface tests: the option defaults; pause and options survive a new observer; each change calls `onStatusChange` exactly once;
+  - with `ObserverSettingsTests`: an `excludedApps` value in the suite replaces the built-in list. The door can't observe the list without `start()`.
+- [x] 2.3 Make `RecorderCore` the only place that decides about the recording options:
   - It derives `InputDemand` (mouse moves; clipboard off, events only, or with content), and the `Recorder` publishes it to an `InputDemandSignal`.
   - `InputTap` always taps mouse moves and drops them in its callback while moves are off.
   - `ClipboardMonitor` is always created and started with the other inputs. While clipboard is off it only advances its watermark. It never reads the pasteboard string while content is off.
+  - Turning clipboard back on reseeds the monitor as a fresh start does: `InputDemandSignal` counts off-to-on switches, and the first poll tick after one moves both the poll watermark and `ClipboardGate` to the current change count. `start()` seeds both the same way.
   - `Observer` reads no recording option.
 
   Verify:
-  - `RecorderCoreTests` cover the demand for each option combination.
-  - `grep -n "captureClipboard\|captureMouseMove" Sources/ObserverKit Sources/ObserverMac` shows only settings persistence.
+  - `RecorderCoreTests` cover the demand for each option combination; `ClipboardGateTests` and `InputDemandSignalTests` cover reseeding and counting switches.
+  - `grep -n "captureClipboard\|captureMouseMove" Sources/ObserverKit Sources/ObserverMac` shows only the `RecordingOptions` mapping in `ObserverTypes.swift`.
   - By hand with `observer-probe observer`: turning mouse moves on records `move` rows, turning clipboard on records the next copy, and a copy made while clipboard was off is not recorded later.
-- [ ] 2.4 Add `TypingSignal`. `InputTap` writes it on every key-down, `CaptureLoop` reads it for the visual check's 6 s quiet window, and `lastKeyDownAt` is gone from `RecorderCore`, `RecordingSignals` and `CaptureLoop.next`. Verify that `TypingSignal` tests cover the quiet window and that the updated `CaptureLoopTests`, `VisualChangeProbeTests` and `RecorderCoreTests` pass.
-- [ ] 2.5 Build the status in one place:
-  - The 3 s permission re-check also refreshes the browser-check state, off the main thread and without prompting, and the Screen Recording relaunch flag.
+- [x] 2.4 Add `TypingSignal`. `InputTap` writes it on every key-down, `CaptureLoop` reads it for the visual check's 6 s quiet window, and `lastKeyDownAt` is gone from `RecorderCore`, `RecordingSignals` and `CaptureLoop.next`. Verify that `TypingSignal` tests cover the quiet window and that the updated `CaptureLoopTests`, `VisualChangeProbeTests` and `RecorderCoreTests` pass.
+- [x] 2.5 Build the status in one place:
+  - The 3 s permission re-check also refreshes the browser-check state, off the main thread and without prompting, and the Screen Recording relaunch flag. A slow browser query never overwrites a newer answer.
   - `onStatusChange` runs on the main actor, only when the status differs from the last one announced.
-  - `requestPermission` does nothing for a granted permission. For the browser check it asks each running Chrome-based browser that hasn't granted Automation, off the main thread, and then announces the new status.
+  - `requestPermission` re-checks the permissions first and does nothing for a granted permission. For the browser check it asks each running Chrome-based browser that hasn't granted Automation, off the main thread, and then announces the new status.
+  - Nothing is announced or requested after `shutdown()`.
 
   Verify:
   - Core tests cover building the status and announcing it only on a change.
   - By hand with `observer-probe observer`: with Chrome running, requesting the browser check shows the macOS prompt and the status turns granted after you allow it. Quitting Chrome turns it unavailable within 3 s. Granting Accessibility while running is announced within 3 s.
-- [ ] 2.6 Make `PrivacyPolicy.allowsFrame` reject the host process's pid, so no frame is stored while the host app is focused, while its focus, typing, scroll and clipboard events are still recorded. Verify that `PrivacyPolicyTests` cover own-pid frames, and that own-pid clicks and focus events still pass.
-- [ ] 2.7 Rewrite the README around the library and update the `openspec/config.yaml` project context to describe ObserverKit.
+- [x] 2.6 Make `PrivacyPolicy.allowsFrame` reject the host process's pid, so no frame is stored while the host app is focused, while its focus, typing, scroll and clipboard events are still recorded. Verify that `PrivacyPolicyTests` cover own-pid frames, and that own-pid clicks and focus events still pass.
+- [x] 2.7 Rewrite the README around the library and update the `openspec/config.yaml` project context to describe ObserverKit.
   - Cover the door, the three-line quick start, and every option and permission with what happens without it.
   - Say what the host app must include: usage descriptions, the Apple Events entitlement, a stable bundle ID and signing team, and `shutdown()` on quit.
   - Settings now live in the host's defaults domain.

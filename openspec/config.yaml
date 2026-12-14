@@ -1,7 +1,9 @@
 schema: spec-driven
 
 context: |
-  Neuroprod Observer: a native macOS menu bar app written in Swift (no Dock icon).
+  ObserverKit: a Swift library for macOS that a host app links to record the user's activity.
+  It has no UI. The host drives it only through the `Observer` control door, and other code reads
+  its data only through the read-only SQL views in db.sqlite.
   Targets macOS only; no cross-platform abstractions.
   All data stays local; nothing leaves the machine.
   Privacy is a hard requirement: never record password fields, secure input, or denylisted apps,

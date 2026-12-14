@@ -28,7 +28,7 @@ package struct PrivacyTarget: Sendable, Equatable {
 /// - Focus-driven events (`app_switch`, `window_focus`, `text`, `key`, `move`, `scroll`,
 ///   `clipboard`) are blocked only by the excluded-app list (`allowsFocusEvents`).
 /// - Clicks are judged by the clicked app and window title (`allowsClick`).
-/// - Frames also check private-window signals (`allowsFrame`).
+/// - Frames also check private-window signals and the host process (`allowsFrame`).
 ///
 /// See the `capture-privacy` spec.
 package struct PrivacyPolicy: Sendable {
@@ -38,7 +38,9 @@ package struct PrivacyPolicy: Sendable {
 
     /// Lowercased, with blank entries removed: an empty substring would match every app.
     private let excludedApps: [String]
-    /// The observer's process: its clicks are never recorded and its windows never captured.
+    /// The host app's process: its clicks are never recorded, no frame is stored while it is
+    /// focused, and its windows never appear in screenshots. Its focus, typing, scroll and
+    /// clipboard events are recorded.
     package let ownPID: Int32?
 
     /// `excludedApps` match case-insensitively by substring of the app name. `ownPID` defaults to
@@ -74,10 +76,11 @@ package struct PrivacyPolicy: Sendable {
         return !Self.isPrivateBrowsingTitle(title)
     }
 
-    /// Whether a frame may be captured while `focus` is focused. Not for an excluded app or a
-    /// private window (identifier, browser answer, or title).
+    /// Whether a frame may be captured while `focus` is focused. Not for the host app, an excluded
+    /// app, or a private window (identifier, browser answer, or title).
     package func allowsFrame(_ focus: PrivacyTarget) -> Bool {
-        shouldCaptureApp(focus.appName)
+        if let ownPID, focus.pid == ownPID { return false }
+        return shouldCaptureApp(focus.appName)
             && !Self.isPrivateWindowIdentifier(focus.windowIdentifier)
             && !focus.browserSaysPrivate
             && !Self.isPrivateBrowsingTitle(focus.windowTitle)

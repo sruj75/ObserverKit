@@ -13,7 +13,10 @@ package struct ClipboardCapture: Sendable, Equatable {
     package var timestamp: Date
 }
 
-/// Reads the pasteboard for clipboard events.
+/// Reads the pasteboard for clipboard events, as `InputDemand.clipboard` asks. It always runs with
+/// the other inputs: while clipboard is off a poll tick only advances its watermark, so turning it
+/// on later never reports a change made while it was off, and the string is read only while
+/// content is on.
 ///
 /// - `request(_:)` handles Cmd+C/X/V: it waits the operation's delay (50 ms for copy and cut). At
 ///   most 4 requests wait; more are dropped.
@@ -41,13 +44,15 @@ package final class ClipboardMonitor: @unchecked Sendable {
     private let continuation: AsyncStream<ClipboardCapture>.Continuation
     private let policy: PrivacyPolicy
     private let focus: @Sendable () -> FocusSnapshot
-    private let readContent: Bool
+    private let demand: InputDemandSignal
     private let queue = DispatchQueue(label: "com.neuroprod.observer.clipboard", qos: .utility)
     private let state: OSAllocatedUnfairLock<State>
 
     /// Read and written only on `queue`.
     private var gate: ClipboardGate
     private var watermark: ClipboardPollWatermark
+    /// `InputDemandSignal.clipboardResumes` at the last poll tick.
+    private var seenClipboardResumes: UInt64
 
     private struct State {
         var poller: Task<Void, Never>?
@@ -58,11 +63,12 @@ package final class ClipboardMonitor: @unchecked Sendable {
 
     static let logger = Logger(subsystem: "com.neuroprod.observer", category: "clipboard")
 
-    /// `focus` returns the current `FocusTracker` snapshot. `readContent` false records events
-    /// without text (`captureClipboardContent`).
-    package init(policy: PrivacyPolicy, readContent: Bool, focus: @escaping @Sendable () -> FocusSnapshot) {
+    /// `focus` returns the current `FocusTracker` snapshot. `demand` says whether to read at all
+    /// and whether to read the string.
+    package init(policy: PrivacyPolicy, demand: InputDemandSignal, focus: @escaping @Sendable () -> FocusSnapshot) {
         self.policy = policy
-        self.readContent = readContent
+        self.demand = demand
+        seenClipboardResumes = demand.clipboardState.resumes
         self.focus = focus
         (captures, continuation) = AsyncStream.makeStream(of: ClipboardCapture.self)
         let count = NSPasteboard.general.changeCount
@@ -71,10 +77,10 @@ package final class ClipboardMonitor: @unchecked Sendable {
         state = OSAllocatedUnfairLock(initialState: State())
     }
 
-    /// Starts the poll. The gate was seeded at init, so content copied before is never recorded.
+    /// Starts the poll. Content copied before is never recorded.
     package func start() {
         let task = Task { [self] in
-            await onQueue { [self] in watermark.reseed(NSPasteboard.general.changeCount) }
+            await onQueue { [self] in reseed(NSPasteboard.general.changeCount) }
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.pollInterval)
                 guard !Task.isCancelled else { break }
@@ -115,7 +121,16 @@ package final class ClipboardMonitor: @unchecked Sendable {
     /// A poll tick; `ClipboardPollWatermark` decides.
     private func poll() {
         let current = NSPasteboard.general.changeCount
-        let allowed = policy.allowsFocusEvents(focus().privacyTarget)
+        // Turning clipboard back on starts over as a fresh start does: both watermarks move to the
+        // current change count, so nothing copied while it was off is recorded.
+        let clipboard = demand.clipboardState
+        guard clipboard.resumes == seenClipboardResumes else {
+            seenClipboardResumes = clipboard.resumes
+            reseed(current)
+            return
+        }
+        // Clipboard off is handled like a refused focus: the change is passed over, never read.
+        let allowed = clipboard.demand != .off && policy.allowsFocusEvents(focus().privacyTarget)
         guard watermark.shouldRead(changeCount: current, focusAllowed: allowed) else { return }
         watermark.didRead(observed: capture(.polled))
     }
@@ -125,10 +140,12 @@ package final class ClipboardMonitor: @unchecked Sendable {
     @discardableResult
     private func capture(_ operation: ClipboardOperation) -> Int? {
         guard !state.withLock({ $0.stopped }) else { return nil }
+        let pasteboard = NSPasteboard.general
+        let clipboard = demand.current.clipboard
+        guard clipboard != .off else { return nil }
         let before = focus()
         guard policy.allowsFocusEvents(before.privacyTarget) else { return nil }
-        let wantsText = readContent
-        let pasteboard = NSPasteboard.general
+        let wantsText = clipboard == .withContent
         guard let read = StableRead.read(
             changeCount: { pasteboard.changeCount },
             content: { wantsText ? readStringOnMain() : nil })
@@ -161,6 +178,12 @@ package final class ClipboardMonitor: @unchecked Sendable {
             return nil
         }
         return box.withLock { $0 }
+    }
+
+    /// Nothing up to `changeCount` is read by the poll or admitted by any read.
+    private func reseed(_ changeCount: Int) {
+        watermark.reseed(changeCount)
+        gate.skip(through: changeCount)
     }
 
     private func onQueue(_ work: @escaping @Sendable () -> Void) async {

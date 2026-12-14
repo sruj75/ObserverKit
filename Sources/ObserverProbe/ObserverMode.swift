@@ -1,73 +1,60 @@
 import AppKit
-import ObserverCore
 import ObserverKit
-import ObserverMac
 
 /// `observer-probe observer`: runs the whole observer headless until Ctrl+C, recording to
-/// `AppDatabase.defaultDirectory`.
+/// `Observer.dataDirectory`. It drives the observer only through its public door.
 ///
-/// - Reads commands from stdin (`help` lists them). Prints the status line whenever it changes:
-///   on `onStateChange`, after a browser-check request, and on a 3 s re-check that catches the
-///   browser check and the Screen Recording relaunch flag, which announce nothing.
+/// - Reads commands from stdin (`help` lists them). Prints the status line on every
+///   `onStatusChange`, and on `status`.
 /// - Ctrl+C, SIGTERM or closing the terminal (SIGHUP) shuts the observer down cleanly (input
 ///   hooks removed, the open burst written) and then exits.
-/// - Only pause and "Record typed text" change while running. The other options are saved to the
-///   defaults and apply on the next start.
 @MainActor
 final class ObserverMode {
-    /// The recording options by command name. A nil key applies at once; the others are saved.
-    private static let options: [(name: String, key: String?, value: KeyPath<RecorderSettings, Bool>)] = [
-        ("typedText", nil, \.recordTypedText),
-        ("keystrokes", ObserverSettings.Key.captureKeystrokes, \.captureKeystrokes),
-        ("mouseMoves", ObserverSettings.Key.captureMouseMove, \.captureMouseMove),
-        ("clipboard", ObserverSettings.Key.captureClipboard, \.captureClipboard),
-        ("clipboardContent", ObserverSettings.Key.captureClipboardContent, \.captureClipboardContent),
+    /// The recording options by command name.
+    private static let options: [(name: String, value: WritableKeyPath<RecordingOptions, Bool>)] = [
+        ("typedText", \.typedText),
+        ("keystrokes", \.keystrokes),
+        ("mouseMoves", \.mouseMoves),
+        ("clipboard", \.clipboard),
+        ("clipboardContent", \.clipboardContent),
     ]
 
     private static let help = """
         commands:
           status                    print the status line
           pause | resume
-          typedText on|off          applies at once
-          \(options.filter { $0.key != nil }.map(\.name).joined(separator: "|")) on|off
-                                    saved; applies on the next start
-          request \((Permission.allCases.map(\.rawValue) + ["browserCheck"]).joined(separator: "|"))
+          \(options.map(\.name).joined(separator: "|")) on|off
+          request \(Permission.allCases.map { "\($0)" }.joined(separator: "|"))
         """
 
-    private let pipeline: ObserverPipeline
+    private let observer: Observer
     private var signalSources: [DispatchSourceSignal] = []
-    private var lastStatus: String?
     private var stopping = false
 
-    private init(pipeline: ObserverPipeline) {
-        self.pipeline = pipeline
+    private init(observer: Observer) {
+        self.observer = observer
     }
 
     static func run() {
-        let pipeline: ObserverPipeline
+        let observer: Observer
         do {
-            pipeline = try ObserverPipeline()
+            observer = try Observer()
         } catch {
             AdapterProbe.log("can't open the database: \(error)")
             exit(1)
         }
-        let mode = ObserverMode(pipeline: pipeline)
+        let mode = ObserverMode(observer: observer)
         AdapterProbe.retained.append(mode)
         mode.start()
     }
 
     private func start() {
         handleTerminationSignals()
-        pipeline.onStateChange = { [weak self] in Task { await self?.printStatus() } }
-        pipeline.start()
-        AdapterProbe.log("observer \(ObserverCore.version) recording to \(AppDatabase.defaultDirectory.path)")
+        observer.onStatusChange = { Self.printStatus($0) }
+        observer.start()
+        AdapterProbe.log("observer recording to \(Observer.dataDirectory.path)")
         print(Self.help)
-        Task {
-            while !stopping {
-                await printStatus()
-                try? await Task.sleep(for: SystemState.permissionPollInterval)
-            }
-        }
+        Self.printStatus(observer.status)
         Task { await readCommands() }
     }
 
@@ -92,28 +79,21 @@ final class ObserverMode {
 
         switch (command, argument) {
         case ("status", nil):
-            await printStatus(force: true)
+            Self.printStatus(observer.status)
         case ("pause", nil):
-            await pipeline.setUserPaused(true)
+            await observer.setPaused(true)
         case ("resume", nil):
-            await pipeline.setUserPaused(false)
-        case ("request", "browserCheck"):
-            await requestBrowserCheck()
-            await printStatus()
+            await observer.setPaused(false)
         case ("request", let name?):
-            guard let permission = Permission(rawValue: name) else { return print(Self.help) }
-            // A grant is announced by the 3 s re-check.
-            pipeline.systemState.request(permission)
+            guard let permission = Permission.allCases.first(where: { "\($0)" == name }) else { return print(Self.help) }
+            observer.requestPermission(permission)
         case (let name, let value?):
             guard let option = Self.options.first(where: { $0.name == name }), let enabled = Self.flag(value) else {
                 return print(Self.help)
             }
-            if let key = option.key {
-                UserDefaults.standard.set(enabled, forKey: key)
-                AdapterProbe.log("\(name) \(value) saved; applies on the next start")
-            } else {
-                await pipeline.setRecordTypedText(enabled)
-            }
+            var options = observer.status.options
+            options[keyPath: option.value] = enabled
+            await observer.setRecordingOptions(options)
         default:
             print(Self.help)
         }
@@ -127,53 +107,13 @@ final class ObserverMode {
         }
     }
 
-    /// Asks each running Chrome-based browser that hasn't granted Automation; macOS shows its
-    /// prompt once per browser. A browser denied earlier shows no prompt, so the Automation pane
-    /// opens instead.
-    private func requestBrowserCheck() async {
-        let probe = pipeline.browserProbe
-        guard case .needsPermission(let bundleIDs) = await Self.browserCheck(probe) else {
-            return AdapterProbe.log("browserCheck: nothing to ask (no browser running, or all granted)")
-        }
-        var deniedEarlier = false
-        for bundleID in bundleIDs {
-            if await probe.requestPermission(bundleID: bundleID) == .deniedEarlier { deniedEarlier = true }
-        }
-        if deniedEarlier {
-            NSWorkspace.shared.open(Permission.automationSettingsURL)
-        }
-    }
-
     // MARK: Status
 
-    /// Prints the status line if it differs from the last one printed, or always with `force`.
-    private func printStatus(force: Bool = false) async {
-        let browser = switch await Self.browserCheck(pipeline.browserProbe) {
-        case .allowed: "granted"
-        case .needsPermission: "notGranted"
-        case .noBrowserRunning: "unavailable"
-        }
-        let settings = pipeline.settings
-        let options = Self.options.map { "\($0.name)=\(settings.recorder[keyPath: $0.value] ? "on" : "off")" }
-        let system = pipeline.systemState
-        let permissions = Permission.allCases.map { permission in
-            let state = if permission == .screenRecording && system.screenRecordingNeedsRelaunch {
-                "needsRelaunch"
-            } else {
-                system.permissions[permission] ? "granted" : "notGranted"
-            }
-            return "\(permission.rawValue)=\(state)"
-        }
-        let status = ([settings.userPaused ? "paused" : "recording"] + options + permissions
-            + ["browserCheck=\(browser)"]).joined(separator: " ")
-        guard force || status != lastStatus else { return }
-        lastStatus = status
-        AdapterProbe.log("status: \(status)")
-    }
-
-    /// Talks to each running browser, so it runs off the main thread. Never prompts.
-    private static func browserCheck(_ probe: BrowserPrivacyProbe) async -> BrowserCheckState {
-        await Task.detached { BrowserCheckState(browsers: probe.runningBrowsers()) }.value
+    private static func printStatus(_ status: ObserverStatus) {
+        let options = Self.options.map { "\($0.name)=\(status.options[keyPath: $0.value] ? "on" : "off")" }
+        let permissions = Permission.allCases.map { "\($0)=\(status[$0])" }
+        let line = ([status.isPaused ? "paused" : "recording"] + options + permissions).joined(separator: " ")
+        AdapterProbe.log("status: \(line)")
     }
 
     // MARK: Shutdown
@@ -196,7 +136,7 @@ final class ObserverMode {
         stopping = true
         AdapterProbe.log("shutting down")
         Task {
-            await pipeline.shutdown()
+            await observer.shutdown()
             AdapterProbe.log("stopped")
             exit(0)
         }

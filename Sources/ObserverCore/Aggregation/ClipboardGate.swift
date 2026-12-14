@@ -7,13 +7,19 @@
 /// admitted, since pasting twice is two actions.
 ///
 /// Call `admit` only for an event that passed the privacy check, so the watermark advances only on
-/// delivery.
+/// delivery. `skip` moves it to the change count at a (re)start: when recording starts and when
+/// clipboard is turned back on.
 package struct ClipboardGate: Sendable {
     private var lastAdmitted: Int?
 
     /// `initialChangeCount` is `NSPasteboard.general.changeCount` at recording start, or nil if unknown.
     package init(initialChangeCount: Int?) {
         lastAdmitted = initialChangeCount
+    }
+
+    /// Never admits a change up to `changeCount`.
+    package mutating func skip(through changeCount: Int) {
+        lastAdmitted = max(lastAdmitted ?? changeCount, changeCount)
     }
 
     /// Admits the change and advances the watermark, or returns false for an already-seen change.
