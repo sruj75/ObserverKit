@@ -12,7 +12,7 @@ actor Recorder {
     private let signals: RecordingSignals
     private let demand: InputDemandSignal
     private let writer: EventWriter
-    private let engine: CaptureEngine
+    private let captureLoop: MacCaptureLoop
     private let attributor: ClickAttributor
     private let clipboard: ClipboardMonitor
     private var timer: Task<Void, Never>?
@@ -22,13 +22,13 @@ actor Recorder {
 
     init(
         core: RecorderCore, signals: RecordingSignals, demand: InputDemandSignal, writer: EventWriter,
-        engine: CaptureEngine, attributor: ClickAttributor, clipboard: ClipboardMonitor
+        captureLoop: MacCaptureLoop, attributor: ClickAttributor, clipboard: ClipboardMonitor
     ) {
         self.core = core
         self.signals = signals
         self.demand = demand
         self.writer = writer
-        self.engine = engine
+        self.captureLoop = captureLoop
         self.attributor = attributor
         self.clipboard = clipboard
         signals.publish(isRecording: core.isRecording)
@@ -89,7 +89,7 @@ actor Recorder {
         case .closed:
             Self.logger.info("recording stopped")
             rearm()
-            await engine.gateClosed()
+            await captureLoop.gateClosed()
         case .opened(let outputs):
             Self.logger.info("recording started")
             await run(outputs)
@@ -108,7 +108,7 @@ actor Recorder {
             case .event(let event):
                 await writer.append(event)
             case .trigger(let request):
-                await engine.push(request)
+                await captureLoop.push(request)
             case .clipboardRequest(let operation):
                 clipboard.request(operation)
             case .attributeClick(let input):

@@ -2,7 +2,7 @@ import Foundation
 
 /// When to capture a frame and whether to store it.
 ///
-/// `CaptureLoop` and the capture engine drive it, one pass per tick:
+/// `CaptureDecisions` drives it for `CaptureLoop`, one pass per tick:
 /// 1. If `TriggerQueue` is empty, sleep `pollInterval`; then `drain` it.
 /// 2. With nothing drained, ask `pollActivity(now:)` (idle, then the held soft checkpoint), then
 ///    `VisualChangeProbe.isDue` with `canCapture(now:)` for `.visualChange`.

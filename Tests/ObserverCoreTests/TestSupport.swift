@@ -152,3 +152,66 @@ func eventually(timeout: Duration = .seconds(2), _ condition: () async throws ->
     }
     return try await condition()
 }
+
+/// A clock the test advances by hand. A sleep suspends until `advance(by:)` reaches its deadline;
+/// a cancelled sleep is dropped and throws, so a cancelled timer leaves no deadline behind.
+final class ManualClock: Clock, @unchecked Sendable {
+    typealias Instant = ContinuousClock.Instant
+
+    private struct Sleeper {
+        let id: UUID
+        let deadline: Instant
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private let lock = NSLock()
+    private var current: Instant
+    private var sleepers: [Sleeper] = []
+
+    init(now: Instant = .now) {
+        current = now
+    }
+
+    var now: Instant { lock.withLock { current } }
+    var minimumResolution: Swift.Duration { .zero }
+
+    /// The deadlines of the sleeps waiting now.
+    var deadlines: [Instant] { lock.withLock { sleepers.map(\.deadline) } }
+
+    /// Whether a sleep of `duration` from now is waiting.
+    func hasSleeper(for duration: Swift.Duration) -> Bool {
+        lock.withLock { sleepers.contains { $0.deadline == current + duration } }
+    }
+
+    func sleep(until deadline: Instant, tolerance: Swift.Duration?) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                let result: Result<Void, any Error>? = lock.withLock {
+                    if Task.isCancelled { return .failure(CancellationError()) }
+                    if deadline <= current { return .success(()) }
+                    sleepers.append(Sleeper(id: id, deadline: deadline, continuation: continuation))
+                    return nil
+                }
+                if let result { continuation.resume(with: result) }
+            }
+        } onCancel: {
+            let cancelled = lock.withLock { () -> Sleeper? in
+                guard let index = sleepers.firstIndex(where: { $0.id == id }) else { return nil }
+                return sleepers.remove(at: index)
+            }
+            cancelled?.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Moves the time forward and wakes every sleep whose deadline it reached.
+    func advance(by duration: Swift.Duration) {
+        let due = lock.withLock { () -> [Sleeper] in
+            current = current + duration
+            let due = sleepers.filter { $0.deadline <= current }
+            sleepers.removeAll { $0.deadline <= current }
+            return due
+        }
+        due.forEach { $0.continuation.resume() }
+    }
+}

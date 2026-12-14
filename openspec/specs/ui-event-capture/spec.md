@@ -108,10 +108,10 @@ A click's `element_ancestors` SHALL be a JSON array of the element's containers 
 - **THEN** the first entry of `element_ancestors` has `role` "AXWindow" and `name` "Inbox", and an entry with `role` "AXToolbar" follows
 
 ### Requirement: Unattributable clicks are dropped
-A click SHALL be dropped when it is in the top 30 points of the screen (menu bar), the app name is unknown, the element can't be resolved within 2 s, the element's process differs from the click's target, it targets the observer, or the window's title (`AXTitle`, else `AXDescription`) is missing or blank.
+A click SHALL be dropped when it is in the top 30 points of the screen (menu bar), the app name is unknown, the element can't be resolved within 2 s, the element's process differs from the click's target, it targets the host app process that runs ObserverKit, or the window's title (`AXTitle`, else `AXDescription`) is missing or blank.
 
 #### Scenario: Clicking the observer's own menu
-- **WHEN** the user clicks the Neuroprod Observer menu bar item
+- **WHEN** the user clicks the host app's menu bar item or a button in its window
 - **THEN** no `click` row is written
 
 #### Scenario: Clicking a menu bar menu

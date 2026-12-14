@@ -1,177 +1,242 @@
 import Foundation
+import os
 
-/// The capture loop's decisions and the state they keep across passes, so the I/O side only runs
-/// what it is told.
+private let logger = Logger(subsystem: "com.neuroprod.observer", category: "capture")
+
+/// Runs the capture loop for the focused display: the poll, the visual check and the whole
+/// capture sequence. `CaptureDecisions` decides every step, `CaptureIO` does every side effect,
+/// and `clock` supplies every sleep and `now`.
 ///
-/// It owns the trigger buffer, the `CaptureScheduler`, the `VisualChangeProbe` and the
-/// `StreamLivenessWatch`. The engine runs one pass per tick:
-/// 1. If `isQueueEmpty`, sleep `CaptureScheduler.pollInterval`. While recording is off, call
-///    `discardPending()` instead of a pass.
-/// 2. `next(now:canProbe:)` drains the buffer, else asks `pollActivity` (idle, then
-///    the held soft checkpoint), else runs the visual-check gate, and decides the request:
-///    - `.capture`: capture, asking `screenshotPlan` before it, `shouldStore` once the window text
-///      is hashed, and calling `screenshotTaken` after a screenshot. Then `finish` with the
-///      outcome, **always**.
-///    - `.visualCheck`: get the probe's frame (within `VisualChangeProbe.probeTimeout`) and hand it
-///      to `visualCheck`, which returns the next step.
-///    - `.link`: link the events to the already stored frame (debounced capture).
-///    - `.none`: nothing to do this pass.
+/// A pass: sleep `CaptureScheduler.pollInterval` when no trigger is buffered; while recording is
+/// off, drop pending triggers instead. Otherwise ask `CaptureDecisions.next` for the step: a
+/// capture, a visual check (whose frame may request a capture), or a link of debounced events to
+/// the last stored frame.
 ///
-/// `finish` restarts the debounce, checkpoint and idle clocks for every attempt: stored, deduped,
-/// discarded or failed.
-package struct CaptureLoop: Sendable {
-    /// A whole capture past this is abandoned and counts as failed.
-    package static let operationTimeout: Duration = .seconds(20)
-    /// After this many consecutive failures the loop backs off.
-    package static let backoffAfterErrors = 3
-    package static let maxBackoff: Duration = .seconds(30)
-
-    package enum Step: Sendable, Equatable {
-        case none
-        case capture(TriggerRequest)
-        /// Link these events to the stored frame `frameID`: the screen is unchanged since it.
-        case link(tokens: [UUID], frameID: Int64)
-        case visualCheck
-    }
-
-    /// How a capture attempt ended.
-    package enum Outcome: Sendable, Equatable {
-        /// A frame row was written.
-        case stored(frameID: Int64, contentHash: Int64?)
-        /// Skipped because its content hash equals the last stored frame's.
-        case deduped
-        /// Refused by the recording or privacy gate; nothing written.
-        case discarded
-        /// An error or the operation timeout.
-        case failed
-    }
-
-    /// How a capture takes its screenshot.
-    package struct ScreenshotPlan: Sendable, Equatable {
-        /// Wait `CaptureScheduler.contextCaptureSettle` first, so the new app can draw.
-        package var settle: Bool
-        /// A one-off screenshot rather than the stream's latest frame.
-        package var fresh: Bool
-    }
-
-    package struct Finish: Sendable, Equatable {
-        /// Events of a deduped or discarded capture, to link to the last stored frame.
-        package var link: Step?
-        /// How long to wait before the next pass after repeated failures.
-        package var backoff: Duration?
-    }
-
-    private var queue = TriggerQueue()
-    private var scheduler: CaptureScheduler
-    private var probe: VisualChangeProbe
-    private var liveness: StreamLivenessWatch
+/// A capture: settle 750 ms after a focused-app change → read the window text (behind the frame
+/// gate) → hash and dedup → screenshot (one-off for focus, click and visual-change captures and
+/// after an app change, else the stream's latest frame) → OCR if the text is empty or thin → the
+/// JPEG → recheck the recording gate and the frame gate → insert the frame and link its events.
+/// The text comes first so a deduped capture costs no screenshot. Without Screen Recording frames
+/// are stored without a snapshot or OCR. Every attempt ends in `CaptureDecisions.finish`; a deduped
+/// or discarded one links its events to the last stored frame.
+///
+/// Without Accessibility every capture fails: the focused window, its text and its privacy checks
+/// all come from Accessibility.
+///
+/// A capture past `CaptureDecisions.operationTimeout` is abandoned: `captureID` moves on, and the
+/// capture checks it after every await, so it stops at the next one without touching the loop, the
+/// stream or the database.
+package actor CaptureLoop<IO: CaptureIO, C: Clock> where C.Instant == ContinuousClock.Instant {
+    private let io: IO
+    private let clock: C
     /// Holds the visual check back while the user types.
     private let typing: TypingSignal
-    /// The last stored frame, for linking debounced and deduped captures.
-    package private(set) var lastStoredFrameID: Int64?
-    private var lastDisplay: UInt32?
-    /// The focused pid when the last screenshot was taken.
-    private var lastScreenshotPID: Int32?
-    private var consecutiveErrors = 0
+    private var decisions: CaptureDecisions
+    private var task: Task<Void, Never>?
+    /// Increments per capture, on a timeout, a closed gate and stop, so an abandoned capture stops.
+    private var captureID: UInt64 = 0
 
-    package init(now: ContinuousClock.Instant, typing: TypingSignal) {
+    package init(io: IO, typing: TypingSignal, clock: C) {
+        self.io = io
+        self.clock = clock
         self.typing = typing
-        scheduler = CaptureScheduler(now: now)
-        probe = VisualChangeProbe(now: now)
-        liveness = StreamLivenessWatch(now: now)
+        decisions = CaptureDecisions(now: clock.now, typing: typing)
     }
 
-    package var isQueueEmpty: Bool { queue.isEmpty }
+    // MARK: Control
 
-    package mutating func push(_ request: TriggerRequest) {
-        queue.push(request)
+    package func start() {
+        guard task == nil else { return }
+        decisions = CaptureDecisions(now: clock.now, typing: typing)
+        task = Task { await self.runLoop() }
     }
 
-    /// Drops buffered triggers and the held soft checkpoint, because the recording gate closed.
-    /// Their events stay unlinked.
-    package mutating func discardPending() {
-        _ = queue.drain()
-        _ = scheduler.discardDeferred()
+    /// Ends the loop, giving a running capture up to 2 s to finish, and stops the stream.
+    package func stop() async {
+        guard let task else { return }
+        self.task = nil
+        captureID &+= 1
+        task.cancel()
+        _ = try? await withDeadline(.seconds(2), clock: clock) { await task.value }
+        await io.releaseStream()
     }
 
-    /// The step for this pass. `canProbe` is false when no visual check is possible (no Screen
-    /// Recording).
-    package mutating func next(now: ContinuousClock.Instant, canProbe: Bool) -> Step {
-        if let request = queue.drain() ?? scheduler.pollActivity(now: now) {
-            return decide(request, now: now)
-        }
-        // A visual check runs only when this pass found no trigger at all.
-        if canProbe, probe.isDue(now: now, triggerPending: false, canCapture: scheduler.canCapture(now: now), typing: typing.isTyping(now: now)) {
-            return .visualCheck
-        }
-        return .none
+    package func push(_ request: TriggerRequest) {
+        decisions.push(request)
     }
 
-    /// Finishes a visual check with the probe's frame, nil when getting it failed or timed out
-    /// (the check still counts). A change above the threshold requests `.visualChange`.
-    package mutating func visualCheck(_ frame: BGRAFrame?, now: ContinuousClock.Instant) -> Step {
-        guard probe.check(frame, now: now) else { return .none }
-        return decide(TriggerRequest(.visualChange), now: now)
+    /// The recording gate closed: drop pending triggers and stop the stream.
+    package func gateClosed() async {
+        decisions.discardPending()
+        captureID &+= 1
+        await io.releaseStream()
     }
 
-    /// Whether a capture with this window-text hash should be stored (`CaptureScheduler.shouldStore`).
-    package func shouldStore(hash: Int64?, trigger: CaptureTrigger, now: ContinuousClock.Instant) -> Bool {
-        scheduler.shouldStore(hash: hash, trigger: trigger, now: now)
+    /// Unlock, wake or a display change: rebuild the stream and its filter on the next capture.
+    package func streamInvalidated() async {
+        await io.rebuildStream()
     }
 
-    /// When the focused app differs from the one at the last screenshot, the capture settles first
-    /// and takes fresh pixels, as do triggers that `needsFreshPixels`. Only asked when a screenshot
-    /// will be taken.
-    package func screenshotPlan(trigger: CaptureTrigger, focusedPID: Int32?) -> ScreenshotPlan {
-        let contextChanged = focusedPID != lastScreenshotPID
-        return ScreenshotPlan(settle: contextChanged, fresh: contextChanged || trigger.needsFreshPixels)
-    }
+    // MARK: Loop
 
-    /// Records a screenshot taken for a capture: `focusedPID` is the focused app read right after
-    /// it, the frame becomes the visual reference (cleared first when the display changed), and
-    /// the stream's delivery sequence feeds the liveness watch. Returns true when the stream looks
-    /// frozen and must be rebuilt.
-    package mutating func screenshotTaken(
-        _ frame: BGRAFrame?, display: UInt32, focusedPID: Int32?, sequence: UInt64?, now: ContinuousClock.Instant
-    ) -> Bool {
-        lastScreenshotPID = focusedPID
-        if display != lastDisplay {
-            probe.reset()
-            lastDisplay = display
-        }
-        if let frame { probe.seed(frame) }
-        return liveness.observe(sequence: sequence, now: now)
-    }
-
-    /// Ends a capture attempt. `tokens` are the attempt's events.
-    package mutating func finish(_ outcome: Outcome, tokens: [UUID], now: ContinuousClock.Instant) -> Finish {
-        scheduler.markCaptured(now: now)
-        switch outcome {
-        case .stored(let frameID, let hash):
-            consecutiveErrors = 0
-            scheduler.recordStored(hash: hash, now: now)
-            lastStoredFrameID = frameID
-            return Finish()
-        case .deduped, .discarded:
-            consecutiveErrors = 0
-            return Finish(link: link(tokens))
-        case .failed:
-            consecutiveErrors += 1
-            guard consecutiveErrors >= Self.backoffAfterErrors else { return Finish() }
-            return Finish(backoff: min(.seconds(consecutiveErrors / Self.backoffAfterErrors), Self.maxBackoff))
+    private func runLoop() async {
+        while !Task.isCancelled {
+            if decisions.isQueueEmpty {
+                try? await clock.sleep(for: CaptureScheduler.pollInterval)
+            }
+            guard !Task.isCancelled else { break }
+            guard io.isRecording else {
+                decisions.discardPending()
+                continue
+            }
+            await pass()
         }
     }
 
-    private mutating func decide(_ request: TriggerRequest, now: ContinuousClock.Instant) -> Step {
-        switch scheduler.decide(request, now: now) {
-        case .capture(let capture): .capture(capture)
-        case .deferred: .none
-        case .debounced(let tokens): link(tokens) ?? .none
+    /// One pass of the loop; the tests run it directly.
+    func pass() async {
+        // Visual checks need Screen Recording, and Accessibility because any capture they trigger
+        // fails without it.
+        var step = decisions.next(now: clock.now, canProbe: io.canScreenshot && io.canReadWindows)
+        if step == .visualCheck {
+            step = await visualCheck()
+        }
+        switch step {
+        case .none, .visualCheck:
+            return
+        case .link(let tokens, let frameID):
+            io.link(tokens: tokens, toFrame: frameID)
+        case .capture(let request):
+            await run(request)
         }
     }
 
-    private func link(_ tokens: [UUID]) -> Step? {
-        guard !tokens.isEmpty, let lastStoredFrameID else { return nil }
-        return .link(tokens: tokens, frameID: lastStoredFrameID)
+    /// Compares the probe frame within `VisualChangeProbe.probeTimeout`; a failed or late frame
+    /// still counts as a check.
+    private func visualCheck() async -> CaptureDecisions.Step {
+        let io = io
+        let shot = (try? await withDeadline(VisualChangeProbe.probeTimeout, clock: clock) { try await io.probeFrame() }) ?? nil
+        let now = clock.now
+        if let shot, let step = shot.withBGRA({ decisions.visualCheck($0, now: now) }) {
+            return step
+        }
+        return decisions.visualCheck(nil, now: now)
+    }
+
+    private func run(_ request: TriggerRequest) async {
+        captureID &+= 1
+        let id = captureID
+        let outcome = try? await withDeadline(CaptureDecisions.operationTimeout, clock: clock) {
+            await self.capture(request, id: id)
+        }
+        if outcome == nil {
+            logger.warning("capture timed out (trigger \(request.trigger.rawValue, privacy: .public))")
+            captureID &+= 1
+        }
+        let finish = decisions.finish(outcome ?? .failed, tokens: request.tokens, now: clock.now)
+        if case .link(let tokens, let frameID)? = finish.link {
+            io.link(tokens: tokens, toFrame: frameID)
+        }
+        if let backoff = finish.backoff {
+            try? await clock.sleep(for: backoff)
+        }
+    }
+
+    // MARK: Capture
+
+    private func capture(_ request: TriggerRequest, id: UInt64) async -> CaptureDecisions.Outcome {
+        guard io.canReadWindows else { return .failed }
+        // A visual check that was waiting when the gate closed.
+        guard io.isRecording else { return .discarded }
+        let screenshots = io.canScreenshot
+        let plan = decisions.screenshotPlan(trigger: request.trigger, focusedPID: io.focus().pid)
+        if screenshots, plan.settle {
+            // Let the new app draw.
+            try? await clock.sleep(for: CaptureScheduler.contextCaptureSettle)
+            guard id == captureID else { return .failed }
+        }
+        let focus = io.focus()
+        guard let pid = focus.pid, let appName = focus.appName else { return .discarded }
+
+        // Window text, behind the frame gate (excluded apps and private windows are never walked).
+        var window: WindowText?
+        switch await io.readWindow(pid: pid, appName: appName) {
+        case .text(let text): window = text
+        case .skipped: return .discarded
+        case .notFound: guard await io.allowsFrame(focus.privacyTarget) else { return .discarded }
+        }
+        guard id == captureID else { return .failed }
+        let accessibilityText = window?.text.isEmpty == false ? window?.text : nil
+
+        guard decisions.shouldStore(hash: accessibilityText.map(ContentHash.of), trigger: request.trigger, now: clock.now) else {
+            return .deduped
+        }
+
+        // Screenshot of the focused window's display.
+        let display = io.display(for: window?.windowFrame)
+        var shot: IO.Shot?
+        if screenshots, let display {
+            do {
+                // Nil when the window exclusions are unknown: fail closed, the frame is kept
+                // without pixels.
+                shot = try await io.screenshot(display: display, fresh: plan.fresh)
+            } catch {
+                return .failed
+            }
+            guard id == captureID else { return .failed }
+            if let shot {
+                let focusedPID = io.focus().pid
+                let sequence = io.deliverySequence
+                let now = clock.now
+                let rebuild = shot.withBGRA {
+                    decisions.screenshotTaken($0, display: display, focusedPID: focusedPID, sequence: sequence, now: now)
+                } ?? decisions.screenshotTaken(nil, display: display, focusedPID: focusedPID, sequence: sequence, now: now)
+                if rebuild {
+                    logger.warning("screen stream frozen; rebuilding it")
+                    await io.rebuildStream()
+                }
+            }
+        }
+
+        // OCR when the window text is empty or thin.
+        var ocr: String?
+        if let shot, FrameContent.needsOCR(
+            accessibilityText: accessibilityText, nodes: window?.nodes ?? [],
+            windowTitle: window?.windowTitle ?? focus.windowTitle, browserURL: window?.browserURL) {
+            ocr = await io.recognize(shot, window: window?.windowFrame)
+            guard id == captureID else { return .failed }
+        }
+        let content = FrameContent.compose(accessibility: accessibilityText, ocr: ocr)
+        let jpeg = await shot?.jpeg()
+
+        // The gate again, just before writing: paused, abandoned, or privacy changed meanwhile,
+        // for the captured window and whatever is focused now.
+        let captured = window?.privacyTarget ?? focus.privacyTarget
+        guard id == captureID, io.isRecording,
+              await io.allowsFrame(captured),
+              await io.allowsFrame(io.focus().privacyTarget),
+              id == captureID, io.isRecording
+        else { return id == captureID ? .discarded : .failed }
+
+        let record = FrameRecord(
+            timestamp: shot?.capturedAt ?? Date(),
+            displayID: display ?? 0,
+            appName: window?.appName ?? appName,
+            windowName: window?.windowTitle ?? focus.windowTitle,
+            browserURL: window?.browserURL,
+            focused: true,
+            accessibilityText: content.accessibilityText,
+            fullText: content.fullText,
+            textSource: content.textSource,
+            captureTrigger: request.trigger,
+            contentHash: content.contentHash)
+        do {
+            let frameID = try await io.insertFrame(record, jpeg: jpeg, tokens: request.tokens)
+            logger.info("frame \(frameID) stored: \(request.trigger.rawValue, privacy: .public), text \(content.textSource?.rawValue ?? "none", privacy: .public), snapshot \(jpeg != nil)")
+            return .stored(frameID: frameID, contentHash: content.contentHash)
+        } catch {
+            logger.error("frame insert failed: \(error, privacy: .public)")
+            return .failed
+        }
     }
 }

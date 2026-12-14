@@ -5,7 +5,7 @@ import ObserverCore
 /// incognito answer filled in, the one place that combines them.
 ///
 /// The walk asks the browser synchronously, through `allows` on the walk queue, with no timeout
-/// beyond `osascript`'s own. The capture engine asks again just before a frame is written, through
+/// beyond `osascript`'s own. `CaptureLoop` asks again just before a frame is written, through
 /// the async variant. It never runs on `AXQueue.shared`, so clicks never wait on a browser.
 package final class FrameGate: Sendable {
     private let policy: PrivacyPolicy

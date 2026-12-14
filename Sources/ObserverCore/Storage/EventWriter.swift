@@ -146,7 +146,7 @@ package actor EventWriter {
         guard timer == nil, !pending.isEmpty else { return }
         timer = Task { [sleep] in
             do { try await sleep(Self.flushDelay) } catch { return }
-            await self.timerFired()
+            self.timerFired()
         }
     }
 

@@ -22,7 +22,7 @@ let package = Package(
             name: "ObserverMac",
             dependencies: ["ObserverCore"]
         ),
-        // The library: pipeline wiring, Recorder, CaptureEngine.
+        // The library: pipeline wiring, Recorder, MacCaptureIO.
         .target(
             name: "ObserverKit",
             dependencies: ["ObserverCore", "ObserverMac"]

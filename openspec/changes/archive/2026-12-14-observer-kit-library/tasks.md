@@ -88,8 +88,8 @@
 
 ## 4. Capture sequence in the loop
 
-- [ ] 4.1 Move `WindowText`, `WindowTextResult` and `withDeadline` into `ObserverCore`, and define the `CaptureIO` and `CaptureShot` protocols. Verify that `swift build` and `swift test` pass.
-- [ ] 4.2 Make `CaptureLoop` an actor that runs the poll loop, the visual check and the whole capture sequence against `CaptureIO` with an injected clock, and replace `CaptureEngine` with the `MacCaptureIO` adapter. Verify with fake-I/O tests:
+- [x] 4.1 Move `WindowText`, `WindowTextResult` and `withDeadline` into `ObserverCore`, and define the `CaptureIO` and `CaptureShot` protocols. Verify that `swift build` and `swift test` pass.
+- [x] 4.2 Make `CaptureLoop` an actor that runs the poll loop, the visual check and the whole capture sequence against `CaptureIO` with an injected clock, holding today's decision struct, renamed `CaptureDecisions`, as its only caller. Replace `CaptureEngine` with the `MacCaptureIO` adapter. Verify with fake-I/O tests:
   - a deduped capture takes no screenshot;
   - an app change settles before its fresh screenshot;
   - unknown exclusions store the frame without pixels;
@@ -97,11 +97,11 @@
   - deduped and discarded captures link their events to the last stored frame;
   - a timed-out capture never writes;
   - backoff starts after 3 failures.
-- [ ] 4.3 Check by hand with `observer-probe observer` that frames are still stored for `app_switch`, `window_focus`, `click`, `typing_pause`, `visual_change` and `idle`, with `hybrid` text and JPEGs, and that events still link to their frames.
+- [x] 4.3 Check by hand with `observer-probe observer` that frames are still stored for `app_switch`, `window_focus`, `click`, `typing_pause`, `visual_change` and `idle`, with `hybrid` text and JPEGs, and that events still link to their frames.
 
 ## 5. Integration
 
-- [ ] 5.1 Verify that `swift build` has no warnings, that `swift test` and `openspec validate observer-kit-library --strict` pass, and that a full `observer-probe observer` session works: pause and resume, each option toggle, and a Chrome incognito window producing no frames.
+- [x] 5.1 Verify that `swift build` has no warnings, that `swift test` and `openspec validate observer-kit-library --strict` pass, and that a full `observer-probe observer` session works: pause and resume, each option toggle, and a Chrome incognito window producing no frames.
 
 ## Workflow follow-up
 
