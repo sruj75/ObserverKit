@@ -101,7 +101,7 @@
 
 ## 5. Integration
 
-- [ ] 5.1 Verify that `swift build` has no warnings, that `swift test` and `openspec validate observer-kit-library --strict` pass, and that a full `observer-probe observer` session works: pause and resume, each option toggle, and a Chrome incognito window producing no frames.
+- [x] 5.1 Verify that `swift build` has no warnings, that `swift test` and `openspec validate observer-kit-library --strict` pass, and that a full `observer-probe observer` session works: pause and resume, each option toggle, and a Chrome incognito window producing no frames.
 
 ## Workflow follow-up
 
