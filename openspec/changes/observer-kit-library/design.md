@@ -216,36 +216,44 @@ Which values each column holds is tested in `ObserverCoreTests`: rows are writte
 
 ### 9. Capture sequence in the loop (fix #1, last)
 
-The sequence moves from `CaptureEngine.capture` into `ObserverCore`. The I/O goes through one protocol. The decisions stay in the existing pure structs.
+The sequence moves from `CaptureEngine.capture` into `ObserverCore`. The I/O goes through one protocol. The decisions stay in a pure struct.
 
 ```swift
+package protocol CaptureShot: Sendable {
+    var capturedAt: Date { get }
+    func withBGRA<R>(_ body: (BGRAFrame) throws -> R) rethrows -> R?
+    func jpeg() async -> Data?                       // encoded before the gate re-check, as today
+}
 package protocol CaptureIO: Sendable {
-    associatedtype Shot: CaptureShot                 // pixels, display, time, delivery sequence, JPEG
+    associatedtype Shot: CaptureShot
     var canReadWindows: Bool { get }                 // Accessibility
     var canScreenshot: Bool { get }                  // Screen Recording
     var isRecording: Bool { get }
-    func focus() -> FocusSnapshot
+    var deliverySequence: UInt64? { get }            // for StreamLivenessWatch
+    func focus() -> FocusSnapshot                    // the app under its localized name
     func readWindow(pid: Int32, appName: String) async -> WindowTextResult   // FrameGate applied inside
     func allowsFrame(_ target: PrivacyTarget) async -> Bool
-    func screenshot(windowFrame: ScreenRect?, fresh: Bool) async throws -> Shot?
-    func probeFrame() async -> Shot?
+    func display(for windowFrame: ScreenRect?) -> UInt32?                   // kept for frames without pixels
+    func screenshot(display: UInt32, fresh: Bool) async throws -> Shot?     // nil: exclusions unknown
+    func probeFrame() async throws -> Shot?
     func recognize(_ shot: Shot, window: ScreenRect?) async -> String?
-    func insertFrame(_ record: FrameRecord, shot: Shot?, tokens: [UUID]) async throws -> Int64
-    func link(tokens: [UUID], toFrame: Int64) async
+    func insertFrame(_ record: FrameRecord, jpeg: Data?, tokens: [UUID]) async throws -> Int64
+    func link(tokens: [UUID], toFrame frameID: Int64)                       // returns at once
     func rebuildStream() async
+    func releaseStream() async
 }
 ```
 
-- **`CaptureLoop` becomes an actor in `ObserverCore`** that owns the trigger queue, scheduler, probe and liveness state.
-  - It runs the poll loop, the visual check and the full capture sequence. It calls `screenshotPlan`, `shouldStore`, `screenshotTaken` and `finish` itself as private steps, so the order is in one place and can't be gotten wrong.
-  - Abandonment (`captureID`, the 20 s `withDeadline`) and the backoff sleep move with it. `withDeadline` moves to `ObserverCore`.
-  - Sleeps and `now` come from an injected `Clock`, so tests drive settles, timeouts and backoff with a manual clock.
+- **`CaptureLoop` becomes an actor in `ObserverCore`**, `CaptureLoop<IO: CaptureIO, C: Clock>`. Today's struct, renamed `CaptureDecisions`, keeps the queue, scheduler, probe and liveness state and their tests; the actor is its only caller.
+  - It runs the poll loop, the visual check and the full capture sequence, so the order is in one place and can't be gotten wrong.
+  - Abandonment (`captureID`, the 20 s `withDeadline`) and the backoff sleep move with it. `withDeadline` moves to `ObserverCore` and takes the clock.
+  - Sleeps and `now` come from the injected clock, whose instants are `ContinuousClock`'s, so tests drive settles, timeouts and backoff with a manual clock.
 - **An actor, not a value type with an async mutating method.** `push` and `discardPending` arrive while a capture is suspended at an await. With a struct held by the engine, that is an overlapping-access violation. An actor's separate stored properties don't have that problem.
-- **`CaptureEngine` becomes `MacCaptureIO`.** It is the adapter behind `CaptureIO`:
-  - `WindowTextReader`, `ScreenCapturer` and `display(for:)`, `TextRecognizer`, `FrameGate` and the JPEG encode;
-  - `EventWriter` and `SystemState.reportScreenEnumeration`.
-  - `WindowText` and `WindowTextResult` move to `ObserverCore`, because they hold only Core types.
-- **Tests.** A fake `CaptureIO` records calls and returns scripted results. The tests cover the sequence: dedup before the screenshot, the settle on an app change, fail-closed on unknown exclusions, the gate re-check before insert, linking for deduped and discarded captures, and a timed-out capture never writing.
+- **`CaptureEngine` becomes `MacCaptureIO`** in `ObserverKit`. It is the adapter behind `CaptureIO`:
+  - `WindowTextReader`, `ScreenCapturer` and `display(for:)`, `TextRecognizer` and `FrameGate`;
+  - `EventWriter` and `SystemState.reportScreenEnumeration`; it logs screenshot errors.
+  - `CapturedFrame` conforms to `CaptureShot`. `WindowText` and `WindowTextResult` move to `ObserverCore`, because they hold only Core types.
+- **Tests.** A fake `CaptureIO` records calls and returns scripted results, and a manual clock drives the sleeps. The tests cover the sequence: dedup before the screenshot, the settle on an app change, fail-closed on unknown exclusions, the gate re-check before insert, linking for deduped and discarded captures, a timed-out capture never writing, and the backoff.
 - Rejected: keeping the engine and documenting the order better. The order would still be enforced only by review, and it would stay untested.
 
 ## Risks / Trade-offs

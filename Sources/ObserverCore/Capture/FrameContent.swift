@@ -1,6 +1,6 @@
 extension CaptureTrigger {
     /// Whether this capture needs a one-off screenshot instead of the stream's latest frame.
-    /// A focused-app change also needs one (`CaptureLoop.screenshotPlan`).
+    /// A focused-app change also needs one (`CaptureDecisions.screenshotPlan`).
     package var needsFreshPixels: Bool {
         switch self {
         case .appSwitch, .windowFocus, .click, .visualChange: true

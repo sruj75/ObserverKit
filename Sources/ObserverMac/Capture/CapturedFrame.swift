@@ -66,3 +66,10 @@ package enum JPEGEncoder {
         return data as Data
     }
 }
+
+extension CapturedFrame: CaptureShot {
+    package func jpeg() async -> Data? {
+        let frame = self
+        return await Task.detached(priority: .utility) { frame.cgImage().flatMap { JPEGEncoder.encode($0) } }.value
+    }
+}

@@ -37,7 +37,7 @@ public final class Observer {
     /// given on request is used by the next capture.
     private let browserProbe: BrowserPrivacyProbe
     private let recorder: Recorder
-    private let engine: CaptureEngine
+    private let captureLoop: MacCaptureLoop
     private let focusTracker: FocusTracker
     /// What the tap and the clipboard monitor deliver; the Recorder publishes it.
     private let demand: InputDemandSignal
@@ -91,19 +91,19 @@ public final class Observer {
         let clipboard = ClipboardMonitor(policy: policy, demand: demand, focus: focus)
         self.clipboard = clipboard
         let signals = RecordingSignals(isRecording: core.isRecording)
-        engine = CaptureEngine(.init(
+        let captureIO = MacCaptureIO(.init(
             reader: WindowTextReader(policy: policy),
             capturer: ScreenCapturer(policy: policy, probe: browserProbe),
             recognizer: TextRecognizer(),
             writer: writer,
             gate: FrameGate(policy: policy, probe: browserProbe),
             signals: signals,
-            typing: typing,
             focus: focus,
             reportScreenEnumeration: { found in
                 await MainActor.run { systemState.reportScreenEnumeration(displaysFound: found) }
             }))
-        recorder = Recorder(core: core, signals: signals, demand: demand, writer: writer, engine: engine,
+        captureLoop = MacCaptureLoop(io: captureIO, typing: typing, clock: ContinuousClock())
+        recorder = Recorder(core: core, signals: signals, demand: demand, writer: writer, captureLoop: captureLoop,
                             attributor: ClickAttributor(policy: policy), clipboard: clipboard)
 
         let initial = Self.state(settings: settings, systemState: systemState, browserCheck: .noBrowserRunning)
@@ -119,8 +119,8 @@ public final class Observer {
         systemState.onPermissionCheck = { [weak self] in self?.periodicRefresh() }
         systemState.start()
         Task { await refreshStatus() }
-        let engine = engine
-        Task { await engine.start() }
+        let captureLoop = captureLoop
+        Task { await captureLoop.start() }
         tasks.append(Task { [weak self, systemState] in
             for await event in systemState.events {
                 await self?.handle(event)
@@ -147,7 +147,7 @@ public final class Observer {
         await tapTask?.value
         for task in tasks { await task.value }
         await recorder.shutdown()
-        await engine.stop()
+        await captureLoop.stop()
         await writer.shutdown()
         Self.logger.info("stopped")
     }
@@ -242,7 +242,7 @@ public final class Observer {
         case .suspendedChanged(let suspended):
             await recorder.setSystemSuspended(suspended)
         case .streamInvalidated:
-            await engine.streamInvalidated()
+            await captureLoop.streamInvalidated()
         case .permissionsChanged(let permissions):
             Self.logger.info("permissions \(String(describing: permissions), privacy: .public)")
             if permissions.accessibility && !recordingInputs {
