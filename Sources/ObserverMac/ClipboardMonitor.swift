@@ -80,11 +80,7 @@ package final class ClipboardMonitor: @unchecked Sendable {
     /// Starts the poll. Content copied before is never recorded.
     package func start() {
         let task = Task { [self] in
-            await onQueue { [self] in
-                let count = NSPasteboard.general.changeCount
-                watermark.reseed(count)
-                gate.skip(through: count)
-            }
+            await onQueue { [self] in reseed(NSPasteboard.general.changeCount) }
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.pollInterval)
                 guard !Task.isCancelled else { break }
@@ -125,15 +121,16 @@ package final class ClipboardMonitor: @unchecked Sendable {
     /// A poll tick; `ClipboardPollWatermark` decides.
     private func poll() {
         let current = NSPasteboard.general.changeCount
-        // Clipboard off is handled like a refused focus: the change is passed over, never read.
-        // The first tick after clipboard was turned back on can't tell a change made just before
-        // the switch from one made after it, so it passes over that change too. A Cmd+C or Cmd+X
-        // after the switch is still recorded through `request`.
+        // Turning clipboard back on starts over as a fresh start does: both watermarks move to the
+        // current change count, so nothing copied while it was off is recorded.
         let clipboard = demand.clipboardState
-        let resumed = clipboard.resumes != seenClipboardResumes
-        seenClipboardResumes = clipboard.resumes
-        let allowed = clipboard.demand != .off && !resumed && policy.allowsFocusEvents(focus().privacyTarget)
-        if !allowed { gate.skip(through: current) }
+        guard clipboard.resumes == seenClipboardResumes else {
+            seenClipboardResumes = clipboard.resumes
+            reseed(current)
+            return
+        }
+        // Clipboard off is handled like a refused focus: the change is passed over, never read.
+        let allowed = clipboard.demand != .off && policy.allowsFocusEvents(focus().privacyTarget)
         guard watermark.shouldRead(changeCount: current, focusAllowed: allowed) else { return }
         watermark.didRead(observed: capture(.polled))
     }
@@ -145,20 +142,15 @@ package final class ClipboardMonitor: @unchecked Sendable {
         guard !state.withLock({ $0.stopped }) else { return nil }
         let pasteboard = NSPasteboard.general
         let clipboard = demand.current.clipboard
+        guard clipboard != .off else { return nil }
         let before = focus()
-        guard clipboard != .off, policy.allowsFocusEvents(before.privacyTarget) else {
-            gate.skip(through: pasteboard.changeCount)
-            return nil
-        }
+        guard policy.allowsFocusEvents(before.privacyTarget) else { return nil }
         let wantsText = clipboard == .withContent
         guard let read = StableRead.read(
             changeCount: { pasteboard.changeCount },
             content: { wantsText ? readStringOnMain() : nil })
         else { return nil }
-        guard focus().generation == before.generation else {
-            gate.skip(through: read.changeCount)
-            return read.changeCount
-        }
+        guard focus().generation == before.generation else { return read.changeCount }
         // Pastes are always delivered: pasting twice is two actions.
         guard gate.admit(changeCount: operation == .paste ? nil : read.changeCount) else {
             return read.changeCount
@@ -186,6 +178,12 @@ package final class ClipboardMonitor: @unchecked Sendable {
             return nil
         }
         return box.withLock { $0 }
+    }
+
+    /// Nothing up to `changeCount` is read by the poll or admitted by any read.
+    private func reseed(_ changeCount: Int) {
+        watermark.reseed(changeCount)
+        gate.skip(through: changeCount)
     }
 
     private func onQueue(_ work: @escaping @Sendable () -> Void) async {

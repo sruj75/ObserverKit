@@ -7,9 +7,8 @@
 /// admitted, since pasting twice is two actions.
 ///
 /// Call `admit` only for an event that passed the privacy check, so the watermark advances only on
-/// delivery. A change the monitor passes over (clipboard off, a refused focus, a focus change during
-/// the read) is `skip`ped, so no later read can admit it: a Cmd+C that writes nothing would
-/// otherwise read the passed-over content with its change count and record it.
+/// delivery. `skip` moves it to the change count at a (re)start: when recording starts and when
+/// clipboard is turned back on.
 package struct ClipboardGate: Sendable {
     private var lastAdmitted: Int?
 
