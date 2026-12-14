@@ -56,7 +56,7 @@ package struct ObserverState: Sendable, Equatable {
 
 /// Announces a status only when it differs from the last one announced.
 package struct StatusAnnouncer: Sendable {
-    package private(set) var last: ObserverState
+    private var last: ObserverState
 
     /// `initial` is the status the host reads before any announcement.
     package init(initial: ObserverState) {
