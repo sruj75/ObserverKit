@@ -40,7 +40,7 @@
   - `grep -n "captureClipboard\|captureMouseMove" Sources/ObserverKit Sources/ObserverMac` shows only the `RecordingOptions` mapping in `ObserverTypes.swift`.
   - By hand with `observer-probe observer`: turning mouse moves on records `move` rows, turning clipboard on records the next copy, and a copy made while clipboard was off is not recorded later.
 - [x] 2.4 Add `TypingSignal`. `InputTap` writes it on every key-down, `CaptureLoop` reads it for the visual check's 6 s quiet window, and `lastKeyDownAt` is gone from `RecorderCore`, `RecordingSignals` and `CaptureLoop.next`. Verify that `TypingSignal` tests cover the quiet window and that the updated `CaptureLoopTests`, `VisualChangeProbeTests` and `RecorderCoreTests` pass.
-- [ ] 2.5 Build the status in one place:
+- [x] 2.5 Build the status in one place:
   - The 3 s permission re-check also refreshes the browser-check state, off the main thread and without prompting, and the Screen Recording relaunch flag. A slow browser query never overwrites a newer answer.
   - `onStatusChange` runs on the main actor, only when the status differs from the last one announced.
   - `requestPermission` re-checks the permissions first and does nothing for a granted permission. For the browser check it asks each running Chrome-based browser that hasn't granted Automation, off the main thread, and then announces the new status.
